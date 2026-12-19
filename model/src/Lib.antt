@@ -1,0 +1,92 @@
+-- Abstract map semantics. Absence is distinct from an unfinished task.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
+
+pub record Title : Type 0 where
+  first : ℕ
+  rest : List ℕ
+
+pub data Slot : Type 0 where
+  empty : Slot
+  task : Title → Bool → Slot
+
+abbrev pub Rows : Type 0
+Rows = ℕ → Slot
+
+abbrev pub put : Rows → ℕ → Slot → Rows
+put rows k value i = cond (eqb i k) value (rows i)
+
+pub hit : (rows : Rows) (k : ℕ) (v : Slot) → put rows k v k ≡ v
+hit rows k v = rw ((eqb-eq-true_iff k k).1 refl) refl
+
+pub frame : (rows : Rows) (k : ℕ) (v : Slot) (i : ℕ) → i ≢ k → put rows k v i ≡ rows i
+frame rows k v i diff = rw ((eqb-eq-false_iff i k).1 diff) refl
+
+abbrev pub status : Bool → Slot → Slot
+status b empty = empty
+status b (task t old) = task t b
+
+abbrev pub change : Rows → ℕ → Bool → Rows
+change rows k b = put rows k (status b (rows k))
+
+pub completed : (rows : Rows) (k : ℕ) (t : Title) (old : Bool) →
+  rows k ≡ task t old → change rows k true k ≡ task t true
+completed rows k t old h = rw (hit rows k (status true (rows k)), h) refl
+
+pub reopened : (rows : Rows) (k : ℕ) (t : Title) (old : Bool) →
+  rows k ≡ task t old → change rows k false k ≡ task t false
+reopened rows k t old h = rw (hit rows k (status false (rows k)), h) refl
+
+stable : (b : Bool) (v : Slot) → status b (status b v) ≡ status b v
+stable b empty = refl
+stable b (task t old) = refl
+
+pub idempotent : (rows : Rows) (k : ℕ) (b : Bool) (i : ℕ) →
+  change (change rows k b) k b i ≡ change rows k b i
+idempotent rows k b i = rw (hit rows k (status b (rows k)), stable b (rows k))
+  (go (eqb i k) (status b (rows k)) (rows i))
+  where
+    go : (c : Bool) (v w : Slot) → cond c v (cond c v w) ≡ cond c v w
+    go true v w = refl
+    go false v w = refl
+
+pub record State : Type 0 where
+  next : ℕ
+  rows : Rows
+  unused : (i : ℕ) → next ≤ i → rows i ≡ empty
+
+pub add : State → Title → State
+add s t = record {
+  next = s.next + 1;
+  rows = put s.rows s.next (task t false);
+  unused = λ i h. rw (frame s.rows s.next (task t false) i (λ e. omega)) (s.unused i omega)
+}
+
+pub fresh : (s : State) (t : Title) →
+  (s.rows s.next ≡ empty) × ((add s t).rows s.next ≡ task t false)
+unfolding add
+fresh s t = (s.unused s.next omega, hit s.rows s.next (task t false))
+
+pub delete : State → ℕ → State
+delete s k = record {
+  next = s.next;
+  rows = put s.rows k empty;
+  unused = λ i h. rw (s.unused i h) (go (eqb i k))
+}
+  where
+    go : (b : Bool) → cond b empty empty ≡ empty
+    go true = refl
+    go false = refl
+
+pub removed : (s : State) (k : ℕ) → (delete s k).rows k ≡ empty
+unfolding delete
+removed s k = hit s.rows k empty
+
+pub no-reuse : (s : State) (k : ℕ) (t : Title) → k < s.next →
+  (add (delete s k) t).rows k ≡ empty
+unfolding add delete
+no-reuse s k t h = rw (frame (put s.rows k empty) s.next (task t false) k (λ e. omega)) (hit s.rows k empty)
