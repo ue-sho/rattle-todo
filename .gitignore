@@ -1,0 +1,6 @@
+__pycache__/
+todo-rattle
+todo-rust
+*.tsv
+*.lock
+bazel-*
