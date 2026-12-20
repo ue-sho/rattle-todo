@@ -1,7 +1,8 @@
 # 開発上の注意
 
-- 公式の ../rattle/AGENTS.md、skills/rattle/SKILL.md、skills/antt/SKILL.md、rattle/docs/GUIDE.md を参照する。
-- 先に ../rattle/rattle/build/rattle と build/stage1/bootstrap の有無を調べる。公式 bootstrap.sh を直接再実行すると中間成果物が消える。
-- make model は独立モデルだけを検査する。実装変更後は make build、make test、make verify を実行し、logs/ の結果を確認する。
-- 契約や検証範囲を変えたら docs/formal-verification.md を更新する。未証明モードや .dev の結果を証明成功と記載しない。
-- Python はテストのみに使用する。生成物と個人の TSV をコミットしない。
+- 公式を同じ親の rattle に配置し、AGENTS.md、skills/rattle/SKILL.md、skills/antt/SKILL.md、rattle/docs/GUIDE.md を読む。固定 SHA は scripts/common.sh にある。
+- 作業再開時はローカルの HANDOFF.md、tmux ls、logs/bootstrap.log と logs/resources.tsv を先に確認する。公式 bootstrap.sh を直接再実行すると Stage 1〜5 が消える。make bootstrap はロックと再開処理を備える。
+- 公式の build/、Cargo・Bazel・AnTT のキャッシュを削除しない。異なるリビジョン間で使い回さない。出力が止まっても CPU 時間とモジュール数を確認する。
+- make model は独立モデルだけを検査する。実装変更後は make build、make test、make verify、make demo を実行し、各終了コードと logs/ を確認する。検証中にソースを書き換えない。
+- 契約や検証範囲を変えたら docs/formal-verification.md を更新する。未証明モード、.dev、--nobuild、古い実行ファイルの存在を成功の根拠にしない。仮定の追加や契約の弱体化で証明を通さない。
+- Python は実バイナリとの比較試験に限定する。試験は一時的な TODO_FILE で行う。個人データ、認証情報、生成物、ローカル引き継ぎはコミットしない。
