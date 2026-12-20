@@ -1,0 +1,85 @@
+#![dialect(Rattle)]
+
+ghost { from native.List use get_elem? as item_at };
+
+#[derive(Drop)]
+pub struct Todo {
+    pub id: u64,
+    pub done: bool,
+    pub title: String,
+}
+
+#[total]
+pub fn pending(id: u64, title: String) -> Todo
+    ensures identity { result.id ≡ id }
+    ensures initial { result.done ≡ false }
+    ensures named { result.title ≡ title }
+    ensures model {
+        (t : specs.Title) → title ≡ specs.bytes t →
+        specs.represents result.title result.done (specs.task t false)
+    }
+{
+    Todo { id, done: false, title }
+}
+
+#[total]
+pub fn set_done(item: &mut Todo, value: bool)
+    ensures status { item.new.done ≡ value }
+    ensures identity { item.new.id ≡ item.old.id }
+    ensures title_kept { item.new.title ≡ item.old.title }
+    ensures model {
+        (t : specs.Title) → item.old.title ≡ specs.bytes t →
+        specs.represents item.new.title item.new.done (specs.status value (specs.task t item.old.done))
+    }
+{
+    item.done = value;
+}
+
+pub fn edit(item: &mut Todo, title: String)
+    ensures renamed { item.new.title ≡ title }
+    ensures identity { item.new.id ≡ item.old.id }
+    ensures status_kept { item.new.done ≡ item.old.done }
+    ensures model {
+        (old t : specs.Title) → item.old.title ≡ specs.bytes old → title ≡ specs.bytes t →
+        specs.represents item.new.title item.new.done (specs.rename t (specs.task old item.old.done))
+    }
+{
+    item.title = title;
+}
+
+pub fn append(items: &mut Vec<Todo>, item: Todo)
+    ensures rows { items.new ≡ items.old ++ [ item ] }
+    ensures count { length items.new ≡ length items.old + 1 }
+{
+    items.push(item);
+}
+
+#[total]
+fn delete_at(items: &mut Vec<Todo>, index: usize) -> Todo
+    requires { index < length items.old }
+    ensures removed { item_at items.old index ≡ Some result }
+    ensures rows { items.new ≡ take index items.old ++ drop (index + 1) items.old }
+    ensures count { length items.old ≡ length items.new + 1 }
+{
+    items.remove(index)
+}
+
+pub fn delete(items: &mut Vec<Todo>, index: usize) -> bool
+    ensures valid { result ≡ ltb index (length items.old) }
+    ensures missing { result ≡ false → items.new ≡ items.old }
+    ensures rows { result ≡ true → items.new ≡ take index items.old ++ drop (index + 1) items.old }
+    ensures count { result ≡ true → length items.old ≡ length items.new + 1 }
+{
+    if index >= items.len() { return false; }
+    delete_at(items, index);
+    true
+}
+
+#[total]
+pub fn advance(next: u64) -> Option<u64>
+    ensures exact { result ≡ specs.next_id next }
+    ensures full { next ≡ 18446744073709551615 → result ≡ None }
+    ensures fresh { next < 18446744073709551615 → result ≡ Some (next + 1) }
+{
+    if next < u64::MAX { Some(next + 1) } else { None }
+}

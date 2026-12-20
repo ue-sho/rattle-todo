@@ -1,0 +1,11 @@
+.git
+logs
+bazel-*
+todo
+*.tsv
+*.tmp
+*.lock
+
+HANDOFF.md
+WORKLOG.md
+negative*/

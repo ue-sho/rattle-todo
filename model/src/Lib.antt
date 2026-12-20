@@ -1,0 +1,289 @@
+-- Abstract map semantics. Absence is distinct from an unfinished task.
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use ltb, ltb-eq-true_iff, ltb-eq-false_iff, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use refl, ◌≡◌
+
+pub record Title : Type 0 where
+  first : ℕ
+  rest : List ℕ
+
+pub data Slot : Type 0 where
+  empty : Slot
+  task : Title → Bool → Slot
+
+abbrev pub Rows : Type 0
+Rows = ℕ → Slot
+
+abbrev pub put : Rows → ℕ → Slot → Rows
+put rows k value i = cond (eqb i k) value (rows i)
+
+pub hit : (rows : Rows) (k : ℕ) (v : Slot) → put rows k v k ≡ v
+hit rows k v = rw ((eqb-eq-true_iff k k).1 refl) refl
+
+pub frame : (rows : Rows) (k : ℕ) (v : Slot) (i : ℕ) → i ≢ k → put rows k v i ≡ rows i
+frame rows k v i diff = rw ((eqb-eq-false_iff i k).1 diff) refl
+
+abbrev pub status : Bool → Slot → Slot
+status b empty = empty
+status b (task t old) = task t b
+
+abbrev pub change : Rows → ℕ → Bool → Rows
+change rows k b = put rows k (status b (rows k))
+
+pub completed : (rows : Rows) (k : ℕ) (t : Title) (old : Bool) →
+  rows k ≡ task t old → change rows k true k ≡ task t true
+completed rows k t old h = rw (hit rows k (status true (rows k)), h) refl
+
+pub reopened : (rows : Rows) (k : ℕ) (t : Title) (old : Bool) →
+  rows k ≡ task t old → change rows k false k ≡ task t false
+reopened rows k t old h = rw (hit rows k (status false (rows k)), h) refl
+
+stable : (b : Bool) (v : Slot) → status b (status b v) ≡ status b v
+stable b empty = refl
+stable b (task t old) = refl
+
+pub idempotent : (rows : Rows) (k : ℕ) (b : Bool) (i : ℕ) →
+  change (change rows k b) k b i ≡ change rows k b i
+idempotent rows k b i = rw (hit rows k (status b (rows k)), stable b (rows k))
+  (go (eqb i k) (status b (rows k)) (rows i))
+  where
+    go : (c : Bool) (v w : Slot) → cond c v (cond c v w) ≡ cond c v w
+    go true v w = refl
+    go false v w = refl
+
+pub record State : Type 0 where
+  next : ℕ
+  rows : Rows
+  unused : (i : ℕ) → next ≤ i → rows i ≡ empty
+
+pub add : State → Title → State
+add s t = record {
+  next = s.next + 1;
+  rows = put s.rows s.next (task t false);
+  unused = λ i h. rw (frame s.rows s.next (task t false) i (λ e. omega)) (s.unused i omega)
+}
+
+pub fresh : (s : State) (t : Title) →
+  (s.rows s.next ≡ empty) × ((add s t).rows s.next ≡ task t false)
+unfolding add
+fresh s t = (s.unused s.next omega, hit s.rows s.next (task t false))
+
+pub delete : State → ℕ → State
+delete s k = record {
+  next = s.next;
+  rows = put s.rows k empty;
+  unused = λ i h. rw (s.unused i h) (go (eqb i k))
+}
+  where
+    go : (b : Bool) → cond b empty empty ≡ empty
+    go true = refl
+    go false = refl
+
+pub removed : (s : State) (k : ℕ) → (delete s k).rows k ≡ empty
+unfolding delete
+removed s k = hit s.rows k empty
+
+pub no-reuse : (s : State) (k : ℕ) (t : Title) → k < s.next →
+  (add (delete s k) t).rows k ≡ empty
+unfolding add delete
+no-reuse s k t h = rw (frame (put s.rows k empty) s.next (task t false) k (λ e. omega)) (hit s.rows k empty)
+
+-- Titles represent non-empty byte lists. UTF-8 validation remains in the CLI.
+abbrev pub bytes : Title → List ℕ
+bytes t = t.first ∷ t.rest
+
+abbrev pub represents : List ℕ → Bool → Slot → Type 0
+represents title done empty = ⊥
+represents title done (task t b) = (title ≡ bytes t) × (done ≡ b)
+
+abbrev pub rename : Title → Slot → Slot
+rename t empty = empty
+rename t (task old b) = task t b
+
+pub renamed : (rows : Rows) (k : ℕ) (old t : Title) (b : Bool) →
+  rows k ≡ task old b → put rows k (rename t (rows k)) k ≡ task t b
+renamed rows k old t b h = rw (hit rows k (rename t (rows k)), h) refl
+
+-- These are also the specifications imported into the Rattle crate.
+abbrev pub next_id : ℕ → Option ℕ
+next_id n = cond (ltb n 18446744073709551615) (some (n + 1)) none
+
+pub can_advance : (n : ℕ) → n < 18446744073709551615 → next_id n ≡ some (n + 1)
+can_advance n h = rw ((ltb-eq-true_iff n 18446744073709551615).1 h) refl
+
+pub exhausted : (n : ℕ) → 18446744073709551615 ≤ n → next_id n ≡ none
+exhausted n h = rw ((ltb-eq-false_iff n 18446744073709551615).1 h) refl
+
+-- An edit or status update cannot introduce a row at a missing key.
+pub keep_empty : (s : State) (j : ℕ) (f : Slot → Slot) → f empty ≡ empty →
+  (i : ℕ) → s.rows i ≡ empty → put s.rows j (f (s.rows j)) i ≡ empty
+keep_empty s j f preserves i absent = go (eqb i j) refl
+  where
+    go : (b : Bool) → eqb i j ≡ b → cond b (f (s.rows j)) (s.rows i) ≡ empty
+    go true same = rw (← (eqb-eq-true_iff i j).0 same, absent) preserves
+    go false _ = absent
+
+abbrev pub modify : State → ℕ → (f : Slot → Slot) → f empty ≡ empty → State
+modify s j f h = record {
+  next = s.next;
+  rows = put s.rows j (f (s.rows j));
+  unused = λ i ge. keep_empty s j f h i (s.unused i ge)
+}
+
+pub data Action : Type 0 where
+  insert : Title → Action
+  mark : ℕ → Bool → Action
+  retitle : ℕ → Title → Action
+  erase : ℕ → Action
+
+-- Failed operations and missing targets leave the abstract state unchanged.
+abbrev pub step : State → Action → State
+step s (insert t) = cond (ltb s.next 18446744073709551615) (add s t) s
+step s (mark j b) = modify s j (status b) refl
+step s (retitle j t) = modify s j (rename t) refl
+step s (erase j) = delete s j
+
+abbrev pub Gone : State → ℕ → Type 0
+Gone s k = (k < s.next) × (s.rows k ≡ empty)
+
+pub stays_gone : (s : State) (k : ℕ) → Gone s k → (a : Action) → Gone (step s a) k
+unfolding add delete
+stays_gone s k h (insert t) = go (ltb s.next 18446744073709551615)
+  where
+    go : (b : Bool) → Gone (cond b (add s t) s) k
+    go true = (omega h.0, rw (frame s.rows s.next (task t false) k (λ e. omega h.0)) h.1)
+    go false = h
+stays_gone s k h (mark j b) = (h.0, keep_empty s j (status b) refl k h.1)
+stays_gone s k h (retitle j t) = (h.0, keep_empty s j (rename t) refl k h.1)
+stays_gone s k h (erase j) = (h.0, keep_empty s j (λ _. empty) refl k h.1)
+
+abbrev pub run : State → List Action → State
+run s [] = s
+run s (a ∷ rest) = run (step s a) rest
+
+pub history : (s : State) (k : ℕ) → Gone s k → (actions : List Action) → Gone (run s actions) k
+history s k h [] = h
+history s k h (a ∷ rest) = history (step s a) k (stays_gone s k h a) rest
+
+pub no_reuse_history : (s : State) (k : ℕ) → k < s.next → (actions : List Action) →
+  (run (delete s k) actions).rows k ≡ empty
+unfolding delete
+no_reuse_history s k lt actions = (history (delete s k) k (lt, removed s k) actions).1
+
+-- Cardinality is computed from the map below the first unused key.
+abbrev pub occupied : Slot → ℕ
+occupied empty = 0
+occupied (task _ _) = 1
+
+abbrev pub count : ℕ → Rows → ℕ
+count zero _ = 0
+count (suc n) rows = count n rows + occupied (rows n)
+
+abbrev pub size : State → ℕ
+size s = count s.next s.rows
+
+pub count_above : (n : ℕ) (rows : Rows) (k : ℕ) (v : Slot) → n ≤ k →
+  count n (put rows k v) ≡ count n rows
+count_above zero rows k v ge = refl
+count_above (suc n) rows k v ge = rw (frame rows k v n (λ e. omega), count_above n rows k v omega) refl
+
+pub count_update : (n : ℕ) (rows : Rows) (k : ℕ) (v : Slot) → k < n →
+  count n (put rows k v) + occupied (rows k) ≡ count n rows + occupied v
+count_update zero rows k v lt = absurd omega
+count_update (suc n) rows k v lt =
+  let cases : (k ≡ n) ⊎ (k < n) = omega in
+  elim cases [
+    inl same ↦ rw (same, hit rows n v, count_above n rows n v omega) omega
+  | inr below ↦ rw (frame rows k v n (λ e. omega)) (omega (count_update n rows k v below))
+  ]
+
+pub add_size : (s : State) (t : Title) → size (add s t) ≡ size s + 1
+unfolding add
+add_size s t =
+  let one : s.next + 1 ≡ suc s.next = omega in
+  rw (one, hit s.rows s.next (task t false), count_above s.next s.rows s.next (task t false) omega) refl
+
+pub delete_size : (s : State) (k : ℕ) (t : Title) (b : Bool) → k < s.next →
+  s.rows k ≡ task t b → size s ≡ size (delete s k) + 1
+unfolding delete
+delete_size s k t b lt present =
+  let h = count_update s.next s.rows k empty lt in
+  let changed = rw present at h in omega changed
+
+pub mark_size : (s : State) (k : ℕ) (b : Bool) → k < s.next →
+  size (step s (mark k b)) ≡ size s
+mark_size s k b lt =
+  let same : occupied (status b (s.rows k)) ≡ occupied (s.rows k) = go (s.rows k) in
+  omega (count_update s.next s.rows k (status b (s.rows k)) lt, same)
+  where
+    go : (v : Slot) → occupied (status b v) ≡ occupied v
+    go empty = refl
+    go (task t old) = refl
+
+pub edit_size : (s : State) (k : ℕ) (t : Title) → k < s.next →
+  size (step s (retitle k t)) ≡ size s
+edit_size s k t lt =
+  let same : occupied (rename t (s.rows k)) ≡ occupied (s.rows k) = go (s.rows k) in
+  omega (count_update s.next s.rows k (rename t (s.rows k)) lt, same)
+  where
+    go : (v : Slot) → occupied (rename t v) ≡ occupied v
+    go empty = refl
+    go (task old b) = refl
+
+-- Frame and error laws apply to all keys, including keys that are absent.
+pub add_frame : (s : State) (t : Title) (i : ℕ) → i ≢ s.next → (add s t).rows i ≡ s.rows i
+unfolding add
+add_frame s t i other = frame s.rows s.next (task t false) i other
+
+pub erase_frame : (s : State) (k i : ℕ) → i ≢ k → (delete s k).rows i ≡ s.rows i
+unfolding delete
+erase_frame s k i other = frame s.rows k empty i other
+
+pub mark_frame : (s : State) (k : ℕ) (b : Bool) (i : ℕ) → i ≢ k →
+  (step s (mark k b)).rows i ≡ s.rows i
+mark_frame s k b i other = frame s.rows k (status b (s.rows k)) i other
+
+pub edit_frame : (s : State) (k : ℕ) (t : Title) (i : ℕ) → i ≢ k →
+  (step s (retitle k t)).rows i ≡ s.rows i
+edit_frame s k t i other = frame s.rows k (rename t (s.rows k)) i other
+
+pub missing : (s : State) (k : ℕ) (f : Slot → Slot) (h : f empty ≡ empty) →
+  s.rows k ≡ empty → (i : ℕ) → (modify s k f h).rows i ≡ s.rows i
+missing s k f h absent i = go (eqb i k) refl
+  where
+    go : (b : Bool) → eqb i k ≡ b → cond b (f (s.rows k)) (s.rows i) ≡ s.rows i
+    go true same = rw ((eqb-eq-true_iff i k).0 same, absent) h
+    go false _ = refl
+
+pub blocked_insert : (s : State) (t : Title) → 18446744073709551615 ≤ s.next →
+  step s (insert t) ≡ s
+blocked_insert s t h = rw ((ltb-eq-false_iff s.next 18446744073709551615).1 h) refl
+
+pub insert_ok : (s : State) (t : Title) → s.next < 18446744073709551615 →
+  step s (insert t) ≡ add s t
+insert_ok s t h = rw ((ltb-eq-true_iff s.next 18446744073709551615).1 h) refl
+
+pub bounded : (s : State) (a : Action) → s.next ≤ 18446744073709551615 →
+  (s.next ≤ (step s a).next) × ((step s a).next ≤ 18446744073709551615)
+unfolding add delete
+bounded s (insert t) h =
+  let cases : (s.next < 18446744073709551615) ⊎ (18446744073709551615 ≤ s.next) = omega in
+  elim cases [
+    inl ok ↦ rw (insert_ok s t ok) (omega, omega)
+  | inr full ↦ rw (blocked_insert s t full) (omega, h)
+  ]
+bounded s (mark _ _) h = (omega, h)
+bounded s (retitle _ _) h = (omega, h)
+bounded s (erase _) h = (omega, h)
+
+pub bounded_history : (s : State) (actions : List Action) → s.next ≤ 18446744073709551615 →
+  (s.next ≤ (run s actions).next) × ((run s actions).next ≤ 18446744073709551615)
+bounded_history s [] h = (omega, h)
+bounded_history s (a ∷ rest) h =
+  let first = bounded s a h in
+  let later = bounded_history (step s a) rest first.1 in
+  (omega (first.0, later.0), later.1)

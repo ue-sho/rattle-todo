@@ -1,6 +1,12 @@
 __pycache__/
-todo-rattle
-todo-rust
 *.tsv
 *.lock
 bazel-*
+/logs/
+/todo
+*.tmp
+
+/HANDOFF.md
+/WORKLOG.md
+/negative*/
+/scripts/rattle-awake.log
