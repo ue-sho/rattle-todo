@@ -5,3 +5,8 @@ bazel-*
 /logs/
 /todo
 *.tmp
+
+/HANDOFF.md
+/WORKLOG.md
+/negative*/
+/scripts/rattle-awake.log

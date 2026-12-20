@@ -1,45 +1,42 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/common.sh"
 cd "$upstream/rattle"
-[[ $(git rev-parse HEAD) == "$revision" ]]
-if [[ -x build/rattle ]]; then
-    sha256sum build/rattle
-    exit 0
-fi
-export JOBS=${JOBS:-2}
-log=$root/logs/bootstrap-$(date +%s)
-(
-    while true; do
-        date -u
-        df -h .
-        free -h
-        cat /sys/fs/cgroup/{memory.current,cpu.stat} 2>/dev/null || true
-        sleep 60
-    done
-) >"$log.resources" &
+check_sources
+mkdir -p build
+exec 9>build/todo-bootstrap.lock
+flock -n 9 || { echo 'Bootstrap already running' >&2; exit 1; }
+export JOBS=${JOBS:-2} CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
+stamp=$(date +%Y%m%d-%H%M%S)-$$
+base="$root/logs/bootstrap-$stamp"
+ln -sfn "${base##*/}.log" "$root/logs/bootstrap.log"
+ln -sfn "${base##*/}.tsv" "$root/logs/resources.tsv"
+"$root/scripts/monitor.sh" >"$base.tsv" 9>&- &
 monitor=$!
-trap 'kill "$monitor" 2>/dev/null || true' EXIT
-
-# Upstream bootstrap.sh clears all stages at startup. For the pinned
-# revision its tail can continue from a completed stage 1.
-resume() {
-    source bootstrap/steps.sh
-    export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
-    if [[ ! -x build/stage1/bootstrap ]]; then
-        compile_with_antt build/stage1/bootstrap
-    fi
-    for stage in 2 3 4 5; do
-        dir=build/stage$stage
-        if [[ -d $dir ]]; then mv "$dir" "$dir.interrupted-$(date +%s)"; fi
-        mkdir "$dir"
-    done
-    source <(sed -n '/^echo "Stage 2"/,$p' bootstrap.sh)
+start=$(date +%s)
+finish() {
+    rc=$?
+    trap - EXIT
+    kill "$monitor" 2>/dev/null || :
+    wait "$monitor" 2>/dev/null || :
+    INTERVAL=0 "$root/scripts/monitor.sh" | tail -1 >>"$base.tsv" || :
+    printf '%s exit=%d elapsed=%ds\n' "$(date -Is)" "$rc" "$(($(date +%s)-start))" | tee -a "$base.log"
+    printf '%s\n' "$rc" >"$base.exit"
+    exit "$rc"
 }
-{
-    time if [[ -d build/stage1/bootstrap.work && -x build/cargo/release/antt ]]; then
-        resume
-    else
-        ./bootstrap.sh
-    fi
-    test -x build/rattle
-} 2>&1 | tee "$log.log"
+trap finish EXIT
+printf '%s revision=%s JOBS=%s CPUs=%s\n' "$(date -Is)" "$revision" "$JOBS" "$(nproc)" | tee "$base.log"
+# Only an empty build tree may be handed to the destructive upstream entry point.
+if [[ -e build/rattle || -e build/stage1 || -e build/stage2 || -e build/stage3 || -e build/stage4 || -e build/stage5 ]]; then
+    command=("$root/scripts/resume.sh" --locked)
+else
+    printf "%s\n" "$revision" >build/todo-revision
+    command=(./bootstrap.sh)
+fi
+/usr/bin/time -v -o "$base.time" "${command[@]}" 2>&1 |
+    while IFS= read -r line || [[ -n $line ]]; do
+        printf '%s %s\n' "$(date -Is)" "$line"
+    done | tee -a "$base.log"
+test -x build/rattle
+diff --recursive --brief build/stage4 build/stage5
+cmp build/stage5/rattle build/rattle
+sha256sum build/{stage4/rattle,stage5/rattle,rattle} | tee -a "$base.log"
