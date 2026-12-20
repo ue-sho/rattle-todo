@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use None, Option, Some, cond, eqb, ℕ, ◌+◌
+
+-- The final counter is a sentinel, not an allocatable identifier.
+abbrev pub next_id : ℕ → Option ℕ
+next_id n = cond (eqb n 18446744073709551615) None (Some (n + 1))

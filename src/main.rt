@@ -150,3 +150,28 @@ fn rejects_invalid_arguments() {
     assert!(title("　").is_err());
     assert!(title("a\tb").is_err());
 }
+
+#[test]
+fn preserves_order_across_deletion() {
+    let mut items = Vec::new();
+    domain::append(&mut items, domain::pending(1, "朝".to_string()));
+    domain::append(&mut items, domain::pending(2, "昼".to_string()));
+    domain::append(&mut items, domain::pending(3, "夜".to_string()));
+    domain::set_done(&mut items[2], true);
+    assert!(!domain::delete(&mut items, 3));
+    assert_eq!(items.len(), 3);
+    assert!(domain::delete(&mut items, 1));
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].id, 1);
+    assert_eq!(items[1].id, 3);
+    assert!(items[1].done);
+    assert_eq!(items[1].title, "夜");
+}
+
+#[test]
+fn counter_boundaries() {
+    assert_eq!(domain::advance(u64::MAX - 1), Some(u64::MAX));
+    assert_eq!(domain::advance(u64::MAX), None);
+    assert!(number("18446744073709551616").is_err());
+    assert!(number("18446744073709551615").is_ok());
+}

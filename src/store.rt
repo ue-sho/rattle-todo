@@ -9,6 +9,7 @@ pub fn path() -> Answer<String> {
         Ok(name) if !name.is_empty() => Ok(name),
         Err(VarError::NotPresent) => {
             let home = env::var("HOME").map_err(|_| "TODO_FILEを指定してください")?;
+            if home.is_empty() { return Err("HOMEが空です"); }
             let dir = format!("{}/.local/share/rattle-todo", home);
             fs::create_dir_all(&dir).map_err(|_| "保存先を作成できません")?;
             Ok(format!("{}/tasks.tsv", dir))
@@ -17,9 +18,20 @@ pub fn path() -> Answer<String> {
     }
 }
 
+// Refuse existing links and special files. The containing directory must be trusted.
+fn regular_or_missing(path: &str) -> Answer<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(()),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+        _ => Err("通常ファイルを指定してください"),
+    }
+}
+
 pub fn lock(path: &str) -> Answer<File> {
+    let name = format!("{}.lock", path);
+    regular_or_missing(&name)?;
     let file = OpenOptions::new().write(true).create(true).mode(0o600)
-        .open(format!("{}.lock", path)).map_err(|_| "ロックファイルを開けません")?;
+        .open(&name).map_err(|_| "ロックファイルを開けません")?;
     file.lock().map_err(|_| "ロックできません")?;
     Ok(file)
 }
@@ -48,6 +60,7 @@ fn decode(text: &str) -> Answer<TodoList> {
 }
 
 pub fn load(path: &str) -> Answer<TodoList> {
+    regular_or_missing(path)?;
     match fs::read_to_string(path) {
         Ok(text) => decode(&text),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(TodoList { next: 1, items: Vec::new() }),
