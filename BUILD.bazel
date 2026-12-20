@@ -1,7 +1,14 @@
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+rattle_logic(
+    name = "todo_logic",
+    libraries = {"//model:model": "TodoModel"},
+)
 
 rattle_binary(
     name = "todo",
+    logic = ":todo_logic",
     deps = ["@rattle//library/std"],
 )
 
@@ -9,4 +16,5 @@ rattle_test(
     name = "todo_test",
     size = "small",
     crate = ":todo",
+    logic = ":todo_logic",
 )
