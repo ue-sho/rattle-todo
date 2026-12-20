@@ -8,7 +8,7 @@ if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); 
     echo 'Bash 4.4+ required' >&2
     exit 1
 fi
-for tool in bash git curl gcc make python3 sha256sum flock diff cmp file /usr/bin/time; do command -v "$tool"; done
+for tool in bash git curl gcc make sha256sum flock diff cmp file /usr/bin/time; do command -v "$tool"; done
 if [[ ! -e $upstream ]]; then
     git clone --no-checkout --depth 1 https://github.com/anthropics/rattle.git "$upstream"
     git -C "$upstream" fetch --depth 1 origin "$revision"

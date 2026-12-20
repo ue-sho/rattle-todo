@@ -1,6 +1,6 @@
 FROM debian:bookworm-slim AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash build-essential ca-certificates coreutils curl file git procps python3 time \
+    bash build-essential ca-certificates coreutils curl file git procps time \
     tmux unzip util-linux xz-utils zip && rm -rf /var/lib/apt/lists/*
 ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /workspace/rattle-todo

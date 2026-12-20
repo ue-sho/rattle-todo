@@ -10,11 +10,11 @@
 - [src/domain.rt](src/domain.rt) が Rattle の契約付きで追加・更新・削除・採番を扱います。
 - [src/store.rt](src/store.rt) が UTF-8 TSV の検査、ロック、保存を担当します。
 - [model/src/Lib.antt](model/src/Lib.antt) は ID からタスクへの写像を使った独立モデルです。
-- Python は比較テスト専用です。アプリの代替起動経路はありません。
+- Bash は CLI の操作と期待値の比較に使います。アプリの代替起動経路はありません。
 
 ## ビルド手順
 
-AVX2 対応 x86-64 Linux とネットワークが必要です。公式の構築目安は 12 コア・32 GiB で 4〜6 時間です。ディスクは作業領域とキャッシュ込みで 30 GiB 以上を推奨します。Git、GCC、GNU coreutils、Bash 4.4 以上、curl、Make、Python 3 を用意してください。
+AVX2 対応 x86-64 Linux とネットワークが必要です。公式の構築目安は 12 コア・32 GiB で 4〜6 時間です。ディスクは作業領域とキャッシュ込みで 30 GiB 以上を推奨します。Git、GCC、GNU coreutils、Bash 4.4 以上、curl、Make、GNU time、util-linux を用意してください。
 
 ```sh
 make setup
