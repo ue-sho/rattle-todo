@@ -1,28 +1,44 @@
 # 形式検証の範囲
 
-## AnTT 単体で検査した性質
+## 独立した AnTT モデル
 
-`make model` は `antt check --no-cache src` を model/ から実行します。検査したモデルには追加公理や穴はありません。公式の native 拡張 nat を有効にしています。
+`make model` は `model/src/Lib.antt` を `antt check --no-cache src` で検査する。既存の 18 宣言と、拡張後の 52 宣言の両方で拒否 0、穴 0 を確認した。独自の公理はなく、公式の native 拡張 nat を有効にしている。
 
 | 宣言 | 主張 |
 | --- | --- |
-| hit, frame | put は指定キーに指定値を置き、異なる全キーの値を保存する |
-| completed, reopened | 既存タスクのタイトルを保って状態を true または false にする |
-| idempotent | 同じ状態を二度指定した結果は全キーで一度の結果と等しい |
-| State.unused, add, delete | カウンター以上がすべて空という条件を追加と削除で保存する |
-| fresh | 追加前の発番先は空で、追加後は指定タイトルの未完了タスクになる |
-| removed, no-reuse | 削除先は空になり、カウンター未満なら直後の追加後も空である |
+| hit, frame | put は指定キーを変更し、異なる全キーを保存する |
+| completed, reopened, idempotent | 状態の変更がタイトルを保つ。同じ状態を二度指定しても全キーの値は一度の場合と同じ |
+| renamed, mark_frame, edit_frame | 編集は完了状態を保つ。状態変更と編集は指定キー以外を変えない |
+| State.unused, fresh, add_frame | カウンター以上のキーはすべて空。発番先は空であり、追加するとそのキーだけに未完了タスクが入る |
+| removed, erase_frame, no_reuse_history | 削除先は空、他のキーは維持される。カウンター未満の削除 ID はその後の任意の有限操作列でも空のまま |
+| count_update, add_size, delete_size | カウンター未満の使用中のキーを数えると、追加で 1 増え、既存の行を削除すると 1 減る |
+| mark_size, edit_size | カウンター未満のキーの編集・状態変更は件数を変えない |
+| missing, keep_empty | 空を空に写す操作を存在しないキーに適用しても全キーの値を保つ |
+| next_id, can_advance, exhausted | 上限未満なら次の数、上限以上なら発番不能 |
+| insert_ok, blocked_insert, bounded_history | 上限未満の挿入は add に一致する。上限では元の状態を返す。初期カウンターが上限以下なら任意の有限履歴で非減少かつ上限以下 |
 
-Rows は自然数から Slot への関数で、同一キーに複数の値を持てません。Title は先頭要素と残りのリストを持ちます。これらはモデルの表現上の制約です。Unicode や有限幅整数の妥当性をここでは扱いません。no-reuse は任意長の履歴に対する帰納証明ではありません。
+Rows は自然数から Slot への関数なので、同一キーに複数の値を持てない。Title は先頭要素と残りのリストを持ち、空列を表せない。各要素が 1 バイトの範囲であること、UTF-8、空白や制御文字の扱いは別の課題。モデルの初期状態一般には 0 番も表せる。CLI の初期 ID は 1。
 
-## 負例
+状態更新を `task t b` から `task t old` に一時コピーで変更すると completed と reopened が TypeMismatch で拒否された。何もしない操作も冪等なので、冪等性だけでは誤りを検出できない。正常ソースで再検査し、全宣言の受理を確認した。
 
-一時コピーで status の返却値を task t b から task t old に変更しました。completed と reopened が TypeMismatch で拒否されました。何もしない操作も冪等なので、冪等性だけでは誤りを検出できません。元ファイルで再度 18 宣言が受理されました。
+## Rattle の検査対象
 
-## 実装の検査（未実行）
+Bazel の `rattle_logic` は同じ TodoModel を参照する。対応の定義 `represents` はモデルのタイトルの列と Rattle の String のバイト列、両者の完了状態の一致を求める。キーは別の ID 保持契約で扱う。契約は次の内容を検査するために記述した。実際の判定は [実行記録](run-log.md) に分けて記す。
 
-src/domain.rt の pending、set_done、edit、append、delete_at、advance に ensures を置きました。delete_at は requires により位置の範囲を要求します。件数と前後の列、変更しないフィールド、上限時の None が主な検査対象です。make verify では通常ビルドの後、別パッケージで set_done を反転して拒否を検査します。拒否ログが対象の証明義務を示すか目視でも確認してください。
+| 関数 | 検査対象 |
+| --- | --- |
+| pending | 指定した ID・タイトルを持つ未完了の行、モデル上の task との対応 |
+| set_done | 指定した真偽値、ID・タイトルの保持、モデルの status との対応 |
+| edit | 指定タイトル、ID・完了状態の保持、モデルの rename との対応 |
+| advance | モデルの next_id と一致、上限と上限未満の両方の返り値 |
+| append | 列の末尾への追加と件数増加 |
+| delete_at | 範囲内という前提での削除要素、残りの前後の列と件数減少 |
+| delete | 有効範囲の判定、無効時の不変性、有効時の列と件数 |
 
-CLI と独立モデルを結ぶ証明はありません。検索が返す位置と指定 ID の対応、入出力の正しさ、クラッシュ時の保存、任意の操作列の不変条件は未証明です。Rattle のメモリ安全性についても判定を取得していません。
+`make verify` は通常のビルドを確認し、一時パッケージで状態の反転、編集時の ID 破壊、カウンターの据え置きを個別に試す。構文や依存関係での失敗は成功に数えない。実装の検証完了前に成果を断定しない。
 
-[公式の脅威モデル](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) に従い、検証時もフロントエンド、AnTT、実行環境等を信頼します。資源枯渇や特殊ファイルへのアクセスには別途注意が必要です。
+## 境界と信頼の前提
+
+行を選ぶ検索から TSV への永続化まで、リスト全体がモデルと等価であることは未証明。バイト列に対する表示、ファイルシステムの耐障害性、並行実行時の線形化もこのモデルでは扱わない。操作列の試験は有限の実測である。
+
+[公式の脅威モデル](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) に従い、ソースから MIR への変換、AnTT、コンパイラ実行ファイル、ビルド環境、標準ライブラリの契約と x86/Linux のモデルを信頼する。実機の WSL カーネルは 5.15 系で、仕様が想定する Linux 6.18 の振る舞いとの完全な一致は未確認。資源枯渇や特殊ファイルにも注意が必要。

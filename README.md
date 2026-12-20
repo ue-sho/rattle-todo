@@ -2,7 +2,7 @@
 
 [Rattle](https://github.com/anthropics/rattle) の契約と AnTT の証明を、永続化する TODO CLI に適用する実験です。Rattle は Rust に似た依存型言語で、関数の契約から中間表現 MIR に対する証明義務を生成します。
 
-**開発中です。** 独立した AnTT モデルは検査済みです。公式コンパイラの Stage 2 で実行環境が停止したため、CLI のコンパイル、実行、テスト、メモリ安全性、機能契約はいずれも未確認です。実データでの使用は避けてください。
+**検証中です。** WSL2 で公式コンパイラをソースから構築しています。AnTT の独立モデルは 52 宣言が受理されました。CLI の通常ビルド、実行、メモリ安全性と実装の契約はまだ確認中です。実データでの使用は避けてください。
 
 ## 構成
 
@@ -14,6 +14,8 @@
 
 ## ビルド手順
 
+Windows では [WSL2 の手順](docs/windows-setup.md) に沿って Ubuntu の Linux ファイルシステムに配置します。
+
 AVX2 対応 x86-64 Linux とネットワークが必要です。公式の構築目安は 12 コア・32 GiB で 4〜6 時間です。ディスクは作業領域とキャッシュ込みで 30 GiB 以上を推奨します。Git、GCC、GNU coreutils、Bash 4.4 以上、curl、Make、GNU time、util-linux を用意してください。
 
 ```sh
@@ -21,9 +23,11 @@ make setup
 export PATH="$HOME/.cargo/bin:$PATH"
 make bootstrap
 make samples
+make model
 make build
 make test
 make verify
+make demo
 make run
 ```
 
@@ -48,8 +52,8 @@ export TODO_FILE="$(mktemp -d)/tasks.tsv"
 
 ## 検証状況
 
-AnTT は追加先の空きと初期状態、対象外のキーの保存、完了・未完了の効果と冪等性、削除後の不在、直後の追加で削除 ID を再利用しないことをモデル上で受理しました。故意に状態更新を無効にすると 2 宣言を拒否しました。
+AnTT の独立モデルで、追加・削除による件数変化、編集時の状態保持、完了・未完了の効果と冪等性、対象外の行の保存、任意の有限操作列を通じた発番上限と削除 ID の非再利用を検査しました。状態変更を無効にした負例では 2 宣言が拒否され、正常版の再検査で 52 宣言が受理されました。
 
-このモデルと TSV・ベクタ実装の対応は未証明です。アプリの件数、編集、オーバーフロー、エラー時の保存内容の保証には Rattle の検査と実行試験が残っています。
+関数契約がこのモデルの定義を参照します。TSV の検査・ベクタの全遷移・I/O を含む実装との対応は未証明です。
 
 [設計](docs/architecture.md) · [証明範囲](docs/formal-verification.md) · [実行記録](docs/run-log.md) · [考察](docs/findings.md)
