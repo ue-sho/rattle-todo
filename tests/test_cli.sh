@@ -136,6 +136,11 @@ title_length() {
     call add "$name"
     expect "[ ] #1 $name"$'\n残り 1 / 1 件' list
     reject add "${name}語"
+    printf -v name '　%.0s' {1..239}
+    reject add "${name}　"
+    call edit 1 "${name}🏃"
+    call "done" 1
+    printf '2\n1\t1\t%s🏃\n' "$name" | cmp - "$TODO_FILE"
 }
 
 corruption() {
@@ -143,6 +148,8 @@ corruption() {
     for data in '' '1' '0\n' '01\n' '1\r\n' '1\n\n' '18446744073709551616\n' \
         '2\n1\t0\t\n' '2\n1\t0\t \n' '2\n1\t0\t\xff\n' '2\n1\t1\ta' \
         '2\n1\t0\ta\n1\t0\tb\n' '1\n1\t0\ta\n' '2\n1\t2\ta\n' \
+        '2\n1\t0\ta\r\n' '2\n1\t0\ta\rb\n' '2\n1\t0\ta\n\n' \
+        '2\n1\n' '2\n1\t1\n' '3\n1\t1\n2\t0\tb\n' '2\n1\t\tb\n' \
         '3\n2\t0\ta\n1\t0\tb\n' '2\n1\t1\ta\tb\n' '3\n0\t1\ta\n'; do
         printf '%b' "$data" >"$TODO_FILE"
         reject list
