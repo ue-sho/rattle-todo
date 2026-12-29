@@ -1,9 +1,13 @@
+pub mod Codec
+pub from Rattle.todo.specs.Codec use Bytes, Clean, Accept, Name, Good, Pending, Storable, flag, line, body, snapshot
+pub from Rattle.core.specs.Numbers.Decimal use of_natural as digits
+
 -- Use the exact definitions checked by make model.
 pub from TodoModel use Title, bytes, next_id, rename, represents, status, task, State, step, insert, mark, retitle, erase
 from TodoModel use Rows, Slot, empty, put
 from std.List use [], ◌∷◌
 
-from Rattle.todo.types use domain-Todo as Row
+pub from Rattle.todo.types use domain-Todo as Row
 from RattleGenerated.Prelude use Bool, false, List, None, Option, Some, length, ℕ, ◌<◌, ◌≡◌, ◌≢◌
 from native.List use get_elem?, set
 

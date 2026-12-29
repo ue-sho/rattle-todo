@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Fields ⦃this_target : ThisTarget⦄ where
+
+use Rattle.todo.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Decimal use is_numeral
+from Rattle.core.specs.Numbers.Decimal use AreDigits
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
+from Rattle.core.specs.Text.Str use IsBoundary
+from Rattle.core.specs.Text.Str.Pattern use NoneStarts, StartsWith
+from Rattle.todo.specs use Bytes, Clean, digits, flag
+from native.List use drop_left, take_left, length, lengths
+from std.List use append_assoc, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌, sym, refl, ◌∙◌
+
+clean_digits : (b : ℕ) (xs : Bytes) → b < 48 → AreDigits xs → Clean b xs
+clean_digits b [] lt ds = tt
+clean_digits b (_ ∷ xs) lt ds = (λ eq. omega (eq, lt, ds.0.0), clean_digits b xs lt ds.1)
+
+pub decimal : (b n : ℕ) → b < 48 → Clean b (digits n)
+decimal b n lt = clean_digits b _ lt (is_numeral n).1
+
+-- An ASCII separator is a UTF-8 boundary. The search cannot skip it.
+bound : (xs ys : Bytes) (b high : ℕ) → b < 128 →
+  NoneStarts (StartsWith [ b ]) (xs ++ (b ∷ ys)) 0 high → high ≤ length xs
+bound xs ys b high ascii none =
+  let at = at_back xs (b ∷ ys) (length xs) 0 omega in
+  let edge : IsBoundary (xs ++ (b ∷ ys)) (length xs) =
+    (grind only lengths, λ byte _ eq. grind only (at, eq, ascii)) in
+  let cases : (length xs < high) ⊎ (high ≤ length xs) = omega in
+  elim cases [
+    inl lt ↦ absurd (none (length xs) omega lt edge (rw (drop_left xs (b ∷ ys)) refl))
+  | inr le ↦ le
+  ]
+
+align : (xs before ys after : Bytes) (b : ℕ) → Clean b xs →
+  xs ++ (b ∷ ys) ≡ before ++ (b ∷ after) → length before ≤ length xs →
+  (before ≡ xs) × (after ≡ ys)
+align [] [] ys after b _ eq le = grind only eq
+align [] (_ ∷ _) ys after b _ eq le = absurd (omega le)
+align (x ∷ xs) [] ys after b clean eq le = absurd (clean.0 (grind only eq))
+align (x ∷ xs) (p ∷ ps) ys after b clean eq le =
+  let rest = align xs ps ys after b clean.1 (grind only eq) (omega le) in
+  (grind only (eq, rest.0), rest.1)
+
+pub store-field_or_empty-returns-clause-split {𝓁} : needs.store-field_or_empty-returns-clause-split-goal {𝓁}
+store-field_or_empty-returns-clause-split k xs ys b sep ascii clean eq =
+  elim k.match-split_once.branch [
+    inl w ↦
+      let p = w.in-Some.field-0 in
+      let found = rw (w.in-Some.is, sep) at k.split_once.ensures.value in
+      let m : found.0 ≡ [ b ] = sym (take_left found.0 p.1.now) ∙ found.1.1.1 in
+      let same = rw m at found.1.0 in
+      let le = bound xs ys b (length p.0.now) ascii (rw (← eq) found.1.2) in
+      rw w.value-is (align xs p.0.now ys p.1.now b clean (sym eq ∙ same) le)
+  | inr w ↦
+      let none = rw (w.in-None.is, sep, eq) at k.split_once.ensures.value in
+      let le = bound xs ys b _ ascii none in
+      absurd (grind only (le, lengths))
+  ]
+
+pub store-read_row-prove {𝓁} : needs.store-read_row-prove-goal {𝓁}
+store-read_row-prove k t tail pos fits name eq =
+  let title = t.title ++ (10 ∷ tail) in
+  let rest = flag t.done ++ (9 ∷ title) in
+  let fields : k.args.text.now ≡ digits t.id ++ (9 ∷ rest) = grind only (eq, append_assoc) in
+  let a = k.field_or_empty-digits.ensures.split (digits t.id) rest 9 refl omega (decimal 9 t.id omega) fields in
+  let b = k.field_or_empty-flag.ensures.split (flag t.done) title 9 refl omega grind a.1 in
+  let c = k.field_or_empty-name.ensures.split t.title tail 10 refl omega name.1 b.1 in
+  (k.number-id.ensures.decimal t.id pos fits a.0,
+   k.status-done.ensures.flag t.done b.0,
+   rw (← c.0) (k.title-title.ensures.accepts (rw c.0 name)),
+   c.1)

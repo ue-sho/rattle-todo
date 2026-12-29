@@ -39,27 +39,76 @@ pub fn lock(path: &str) -> Answer<File> {
     Ok(file)
 }
 
+fn field_or_empty<'a>(text: &'a str, sep: &str) -> (&'a str, &'a str)
+    ensures split {
+        (front back : specs.Bytes) (b : ℕ) → sep.now ≡ [ b ] → b < 128 →
+        specs.Clean b front → text.now ≡ front ++ (b ∷ back) →
+        (result.0.now ≡ front) × (result.1.now ≡ back)
+    }
+{
+    match text.split_once(sep) {
+        Some(parts) => parts,
+        None => ("", ""),
+    }
+}
+
+fn status(text: &str) -> Answer<bool>
+    ensures flag { (b : Bool) → text.now ≡ specs.flag b → result ≡ Ok b }
+{
+    match text {
+        "1" => Ok(true),
+        "0" => Ok(false),
+        _ => Err("保存データが不正です"),
+    }
+}
+
+fn read_row(text: &str) -> Answer<(Todo, &str)>
+    ensures named { elim result [ Ok pair ↦ pair.0.title ≢ [] | Err _ ↦ ⊤ ] }
+    ensures inverse {
+        (t : specs.Row) (tail : specs.Bytes) → 0 < t.id → t.id ≤ 18446744073709551615 →
+        specs.Name t.title → text.now ≡ specs.line t ++ tail →
+        elim result [ Ok pair ↦ (pair.0 ≡ t) × (pair.1.now ≡ tail) | Err _ ↦ ⊥ ]
+    }
+{
+    let (digits, rest) = field_or_empty(text, "\t");
+    let (flag, rest) = field_or_empty(rest, "\t");
+    let (name, rest) = field_or_empty(rest, "\n");
+    let id = number(digits);
+    let done = status(flag);
+    let title = title(name);
+    prove! {
+        (t : specs.Row) (tail : specs.Bytes) → 0 < t.id → t.id ≤ 18446744073709551615 →
+        specs.Name t.title → text.now ≡ specs.line t ++ tail →
+        (id ≡ Ok t.id) × (done ≡ Ok t.done) × (title ≡ Ok t.title) × (rest.now ≡ tail)
+    };
+    Ok((Todo { id: id?, done: done?, title: title? }, rest))
+}
+
 fn decode(text: &str) -> Answer<TodoList>
     ensures valid { elim result [ Ok list ↦ specs.Valid 0 list.next list.items | Err _ ↦ ⊤ ] }
+    ensures inverse {
+        (n : ℕ) (xs : List specs.Row) → specs.Storable n xs → text.now ≡ specs.snapshot n xs →
+        elim result [ Ok list ↦ (list.next ≡ n) × (list.items ≡ xs) | Err _ ↦ ⊥ ]
+    }
 {
-    let invalid = "保存データが不正です";
-    if !text.ends_with('\n') || text.contains('\r') { return Err(invalid); }
-    let mut lines = text.lines();
-    let next = number(lines.next().ok_or(invalid)?)?;
+    let (header, mut rest) = field_or_empty(text, "\n");
+    let next = number(header)?;
     let mut items = Vec::new();
     let mut previous = 0;
-    for line in lines {
-        let mut fields = line.split('\t');
-        let id = number(fields.next().ok_or(invalid)?)?;
-        let done = match fields.next().ok_or(invalid)? {
-            "1" => true,
-            "0" => false,
-            _ => return Err(invalid),
+    while !rest.is_empty() {
+        let parsed = read_row(rest);
+        prove! {
+            (n : ℕ) (xs : List specs.Row) → specs.Storable n xs → text.now ≡ specs.snapshot n xs →
+            elim parsed [
+              Ok pair ↦ (previous < pair.0.id) × (pair.0.id < next) ×
+                specs.Pending n xs pair.0.id (items ++ [ pair.0 ]) pair.1.now
+            | Err _ ↦ ⊥ ]
         };
-        let name = title(fields.next().ok_or(invalid)?)?;
-        if fields.next().is_some() || id <= previous || id >= next { return Err(invalid); }
-        items.push(Todo { id, done, title: name });
-        previous = id;
+        let (row, after) = parsed?;
+        if row.id <= previous || row.id >= next { return Err("保存データが不正です"); }
+        previous = row.id;
+        items.push(row);
+        rest = after;
     }
     Ok(TodoList { next, items })
 }
@@ -74,11 +123,26 @@ pub fn load(path: &str) -> Answer<TodoList> {
     }
 }
 
-fn encode(list: &TodoList) -> String {
-    let mut data = format!("{}\n", list.next);
-    for item in &list.items {
-        let status = if item.done { 1 } else { 0 };
-        data.push_str(&format!("{}\t{}\t{}\n", item.id, status, item.title));
+fn write_row(data: &mut String, item: &Todo)
+    ensures row { data.new ≡ data.old ++ specs.line item.now }
+{
+    data.push_str(&item.id.to_string());
+    data.push_str("\t");
+    data.push_str(if item.done { "1" } else { "0" });
+    data.push_str("\t");
+    data.push_str(item.title.as_str());
+    data.push_str("\n");
+}
+
+fn encode(list: &TodoList) -> String
+    ensures bytes { result ≡ specs.snapshot list.now.next list.now.items }
+{
+    let mut data = list.next.to_string();
+    data.push_str("\n");
+    let mut i = 0usize;
+    while i < list.items.len() {
+        write_row(&mut data, &list.items[i]);
+        i += 1;
     }
     data
 }
@@ -103,20 +167,32 @@ pub fn save(path: &str, list: &TodoList) -> Answer<()> {
     Err("一時ファイル名がすべて使用中です")
 }
 
+fn round_trip(list: &TodoList) -> Answer<TodoList>
+    ensures restored { specs.Storable list.now.next list.now.items → result ≡ Ok list.now }
+{
+    decode(&encode(list))
+}
+
 #[test]
-fn round_trip() {
+fn encode_after_decode() {
     let data = "4\n1\t1\t仕事\n3\t0\t🏃\n";
     assert_eq!(encode(&decode(data).unwrap()), data);
     assert!(decode("3\n2\t0\ta\n2\t1\tb\n").is_err());
 }
 
-#[test]
-fn decode_after_encode() {
+fn sample_list() -> TodoList
+    ensures storable { specs.Storable result.next result.items }
+{
     let mut items = Vec::new();
     items.push(Todo { id: 2, done: true, title: "  朝 🏃  ".to_string() });
     items.push(Todo { id: 9, done: false, title: "夕方".to_string() });
-    let original = TodoList { next: 42, items };
-    let restored = decode(&encode(&original)).unwrap();
+    TodoList { next: 42, items }
+}
+
+#[test]
+fn decode_after_encode() {
+    let original = sample_list();
+    let restored = round_trip(&original).unwrap();
     assert_eq!(restored.next, original.next);
     assert_eq!(restored.items.len(), original.items.len());
     let mut i = 0usize;
@@ -127,7 +203,8 @@ fn decode_after_encode() {
         i += 1;
     }
     let empty = TodoList { next: u64::MAX, items: Vec::new() };
-    let restored = decode(&encode(&empty)).unwrap();
+    prove! { specs.Storable empty.next empty.items };
+    let restored = round_trip(&empty).unwrap();
     assert_eq!(restored.next, u64::MAX);
     assert!(restored.items.is_empty());
 }
