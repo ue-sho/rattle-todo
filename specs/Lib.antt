@@ -1,2 +1,22 @@
 -- Use the exact definitions checked by make model.
 pub from TodoModel use Title, bytes, next_id, rename, represents, status, task
+
+from Rattle.todo.types use domain-Todo as Row
+from RattleGenerated.Prelude use Bool, false, List, None, Option, Some, length, ℕ, ◌<◌, ◌≡◌, ◌≢◌
+from native.List use get_elem?, set
+
+abbrev pub Found : List Row → ℕ → Option ℕ → Type 0
+Found items id result =
+  ((i : ℕ) → result ≡ Some i → i < length items) ×
+  ((i : ℕ) (t : Row) → result ≡ Some i → get_elem? items i ≡ Some t → t.id ≡ id) ×
+  (result ≡ None → (i : ℕ) (t : Row) → get_elem? items i ≡ Some t → t.id ≢ id)
+
+abbrev pub pending_row : ℕ → List ℕ → Row
+pending_row id title = record { id = id; done = false; title = title }
+
+
+abbrev pub marked : List Row → ℕ → Row → Bool → List Row
+marked rows i t done = set rows i (record t { done = done })
+
+abbrev pub edited : List Row → ℕ → Row → List ℕ → List Row
+edited rows i t title = set rows i (record t { title = title })

@@ -83,3 +83,85 @@ pub fn advance(next: u64) -> Option<u64>
 {
     if next < u64::MAX { Some(next + 1) } else { None }
 }
+
+#[total]
+pub fn find(items: &[Todo], id: u64) -> Option<usize>
+    ensures found { specs.Found items.now id result }
+{
+    let mut i = 0usize;
+    while i < items.len() {
+        if items[i].id == id { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+pub fn add(items: &mut Vec<Todo>, next: &mut u64, title: String) -> bool
+    ensures valid { result ≡ ltb next.old 18446744073709551615 }
+    ensures exhausted { result ≡ false → (next.new ≡ next.old) × (items.new ≡ items.old) }
+    ensures counter { result ≡ true → next.new ≡ next.old + 1 }
+    ensures rows { result ≡ true → items.new ≡ items.old ++ [ specs.pending_row next.old title ] }
+    ensures count { result ≡ true → length items.new ≡ length items.old + 1 }
+{
+    match advance(*next) {
+        None => false,
+        Some(following) => {
+            append(items, pending(*next, title));
+            *next = following;
+            true
+        }
+    }
+}
+
+pub fn mark_by_id(items: &mut Vec<Todo>, id: u64, value: bool) -> Option<usize>
+    ensures found { specs.Found items.old id result }
+    ensures missing { result ≡ None → items.new ≡ items.old }
+    ensures count { length items.new ≡ length items.old }
+    ensures rows {
+        (i : ℕ) (t : types.domain-Todo) → result ≡ Some i → item_at items.old i ≡ Some t →
+        items.new ≡ specs.marked items.old i t value
+    }
+{
+    match find(items, id) {
+        None => None,
+        Some(i) => {
+            set_done(&mut items[i], value);
+            Some(i)
+        }
+    }
+}
+
+pub fn edit_by_id(items: &mut Vec<Todo>, id: u64, title: String) -> Option<usize>
+    ensures found { specs.Found items.old id result }
+    ensures missing { result ≡ None → items.new ≡ items.old }
+    ensures count { length items.new ≡ length items.old }
+    ensures rows {
+        (i : ℕ) (t : types.domain-Todo) → result ≡ Some i → item_at items.old i ≡ Some t →
+        items.new ≡ specs.edited items.old i t title
+    }
+{
+    match find(items, id) {
+        None => None,
+        Some(i) => {
+            edit(&mut items[i], title);
+            Some(i)
+        }
+    }
+}
+
+pub fn delete_by_id(items: &mut Vec<Todo>, id: u64) -> Option<usize>
+    ensures found { specs.Found items.old id result }
+    ensures missing { result ≡ None → items.new ≡ items.old }
+    ensures count { (i : ℕ) → result ≡ Some i → length items.old ≡ length items.new + 1 }
+    ensures rows {
+        (i : ℕ) → result ≡ Some i → items.new ≡ take i items.old ++ drop (i + 1) items.old
+    }
+{
+    match find(items, id) {
+        None => None,
+        Some(i) => {
+            delete_at(items, i);
+            Some(i)
+        }
+    }
+}

@@ -59,10 +59,6 @@ fn parse(args: &[String]) -> Answer<Command> {
 }
 
 impl TodoList {
-    fn index(&self, id: u64) -> Answer<usize> {
-        self.items.iter().position(|t| t.id == id).ok_or("指定されたIDがありません")
-    }
-
     fn render(&self, filter: Option<bool>) -> String {
         let mut text = String::new();
         let mut remaining = 0usize;
@@ -80,21 +76,18 @@ impl TodoList {
     fn apply(mut self, cmd: Command) -> Answer<Self> {
         match cmd {
             Command::Add(name) => {
-                let next = domain::advance(self.next).ok_or("IDを使い切りました")?;
-                domain::append(&mut self.items, domain::pending(self.next, name));
-                self.next = next;
+                if !domain::add(&mut self.items, &mut self.next, name) {
+                    return Err("IDを使い切りました");
+                }
             }
             Command::Delete(id) => {
-                let index = self.index(id)?;
-                if !domain::delete(&mut self.items, index) { return Err("指定されたIDがありません"); }
+                domain::delete_by_id(&mut self.items, id).ok_or("指定されたIDがありません")?;
             }
             Command::Status(id, value) => {
-                let index = self.index(id)?;
-                domain::set_done(&mut self.items[index], value);
+                domain::mark_by_id(&mut self.items, id, value).ok_or("指定されたIDがありません")?;
             }
             Command::Edit(id, name) => {
-                let index = self.index(id)?;
-                domain::edit(&mut self.items[index], name);
+                domain::edit_by_id(&mut self.items, id, name).ok_or("指定されたIDがありません")?;
             }
             Command::List(_) => return Err("一覧は更新操作ではありません"),
         }
@@ -174,4 +167,39 @@ fn counter_boundaries() {
     assert_eq!(domain::advance(u64::MAX), None);
     assert!(number("18446744073709551616").is_err());
     assert!(number("18446744073709551615").is_ok());
+}
+
+#[test]
+fn updates_by_id_leave_neighbors_intact() {
+    let mut items = Vec::new();
+    let mut next = 4;
+    assert!(domain::add(&mut items, &mut next, "買い物".to_string()));
+    assert!(domain::add(&mut items, &mut next, "読書".to_string()));
+    assert_eq!(domain::mark_by_id(&mut items, 5, true), Some(1));
+    assert_eq!(domain::edit_by_id(&mut items, 5, "勉強".to_string()), Some(1));
+    assert_eq!(domain::delete_by_id(&mut items, 4), Some(0));
+    assert_eq!(domain::find(&items, 5), Some(0));
+    assert_eq!(domain::mark_by_id(&mut items, 4, false), None);
+    assert_eq!(domain::edit_by_id(&mut items, 4, "上書き".to_string()), None);
+    assert_eq!(domain::delete_by_id(&mut items, 4), None);
+    assert!(domain::add(&mut items, &mut next, "散歩".to_string()));
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].id, 5);
+    assert_eq!(items[0].title, "勉強");
+    assert!(items[0].done);
+    assert_eq!(items[1].id, 6);
+    assert!(!items[1].done);
+    assert_eq!(next, 7);
+}
+
+#[test]
+fn exhaustion_is_atomic() {
+    let mut items = Vec::new();
+    let mut next = u64::MAX - 1;
+    assert!(domain::add(&mut items, &mut next, "最後".to_string()));
+    assert!(!domain::add(&mut items, &mut next, "超過".to_string()));
+    assert_eq!(next, u64::MAX);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, u64::MAX - 1);
+    assert_eq!(items[0].title, "最後");
 }

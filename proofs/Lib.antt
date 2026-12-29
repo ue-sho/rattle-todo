@@ -1,1 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.todo.crate.needs use domain-find-returns-clause-found-goal
+
+-- On the None return, the loop has ruled out each occupied index.
+pub domain-find-returns-clause-found {𝓁} : domain-find-returns-clause-found-goal {𝓁}
+domain-find-returns-clause-found known = (
+  λ i eq. absurd (grind only eq),
+  λ i t eq _. absurd (grind only eq),
+  λ _ i t at. known.loop-i.invariant i t
+    (omega (known.len.ensures.value, known.loop-i-test.is, at_bound known.args.items.now i at)) at
+)
