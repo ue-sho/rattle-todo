@@ -1,7 +1,9 @@
 pub mod Refinement
+pub mod Snapshot
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub from Rattle.todo.crate.proofs.Snapshot use title-returns-clause-named, store-decode-loop-line-preserved
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.todo.crate.needs use domain-find-returns-clause-found-goal,

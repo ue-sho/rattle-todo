@@ -65,6 +65,20 @@ restart() {
     expect $'[x] #1 🏃 e\u0301\n[ ] #3   空白  \n残り 1 / 2 件' list
 }
 
+snapshot_round_trip() {
+    # An idempotent update forces a complete decode, encode and atomic replacement.
+    local high=18446744073709551614
+    local title=$'  猫 🐈 e\u0301  '
+    printf '%s\n7\t1\t%s\n%s\t0\t最後\n' "$max" "$title" "$high" >expected.tsv
+    cp expected.tsv "$TODO_FILE"
+    call "done" 7
+    cmp expected.tsv "$TODO_FILE"
+    call undo "$high"
+    cmp expected.tsv "$TODO_FILE"
+    expect "[x] #7 $title"$'\n'"[ ] #$high 最後"$'\n残り 1 / 2 件' list
+    reject add exhausted
+}
+
 idempotence() {
     local cmd
     for title in A B C; do call add "$title"; done
@@ -255,7 +269,7 @@ differential() {
 }
 
 passed=0 failed=0
-for case_name in sequence restart idempotence default_path bad_arguments title_length \
+for case_name in sequence restart snapshot_round_trip idempotence default_path bad_arguments title_length \
                  corruption exhaustion storage_error stale_temp links concurrent lock_wait differential; do
     mkdir "$sandbox/$case_name"
     set +e

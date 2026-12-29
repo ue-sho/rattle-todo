@@ -24,7 +24,9 @@ enum Command {
     List(Option<bool>),
 }
 
-fn number(text: &str) -> Answer<u64> {
+fn number(text: &str) -> Answer<u64>
+    ensures positive { elim result [ Ok n ↦ 0 < n | Err _ ↦ ⊤ ] }
+{
     let n = text.parse::<u64>().map_err(|_| "IDは正の整数で指定してください")?;
     if n == 0 || n.to_string() != text {
         return Err("IDの表記が不正です");
@@ -32,11 +34,13 @@ fn number(text: &str) -> Answer<u64> {
     Ok(n)
 }
 
-fn title(text: &str) -> Answer<String> {
+fn title(text: &str) -> Answer<String>
+    ensures named { elim result [ Ok name ↦ (name ≡ text.now) × (0 < length name) | Err _ ↦ ⊤ ] }
+{
     if text.trim().is_empty() || text.chars().count() > 240 || text.chars().any(|c| c.is_control()) {
         return Err("タイトルには制御文字を含まない1〜240文字を指定してください");
     }
-    Ok(text.to_string())
+    Ok(String::from(text))
 }
 
 fn parse(args: &[String]) -> Answer<Command> {

@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Snapshot ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌-◌
+from Rattle.core.specs.Lemmas.Text.Pattern use strips_shorten
+from Rattle.core.specs.Text.Str.Pattern use drop_last
+from Rattle.todo.crate.needs use title-returns-clause-named-goal, store-decode-loop-line-preserved-goal
+from Rattle.todo.specs use Valid
+from Rattle.todo.types use domain-Todo as Row
+from native.List use length, drop, length-drop, length-take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+pub title-returns-clause-named {𝓁} : title-returns-clause-named-goal {𝓁}
+title-returns-clause-named known =
+  let trimmed = known.trim.ensures.value in
+  let start = strips_shorten _ drop _ _ trimmed.1.0 (λ n xs. omega (length-drop n xs)) in
+  let end = strips_shorten _ drop_last _ _ trimmed.2.0 (λ n xs. omega (length-take (length xs - n) xs)) in
+  let nonempty : 0 < length known.trim.result.now = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+  (known.from.ensures.value, rw known.from.ensures.value (omega (start, end, nonempty)))
+
+-- The parsed prefix is bounded by the next accepted ID. The new last row
+-- makes the same fact available for every larger bound.
+extend_prefix : (xs : List Row) (lo : ℕ) (t : Row) (limit : ℕ) →
+  Valid lo t.id xs → t.title ≢ [] → t.id < limit → Valid lo limit (xs ++ [ t ])
+extend_prefix [] lo t limit ok named below = (ok, named, below)
+extend_prefix (x ∷ xs) lo t limit ok named below =
+  (ok.0, ok.1, extend_prefix xs x.id t limit ok.2 named below)
+
+pub store-decode-loop-line-preserved {𝓁} : store-decode-loop-line-preserved-goal {𝓁}
+store-decode-loop-line-preserved known =
+  let row : Row = record { id = known.in_ok-id.field-0; done = known.after-if-eq.done; title = known.in_ok-name.field-0 } in
+  let named = rw known.in_ok-name.is at known.title-name.ensures.named in
+  let before = known.loop-line.invariant.1 row.id known.if-id-previous.is in
+  (known.if-id-next.is, λ limit below. rw known.push.ensures.value
+    (extend_prefix known.loop-line.items 0 row limit before (λ eq. grind only (eq, named.1)) below))

@@ -39,7 +39,9 @@ pub fn lock(path: &str) -> Answer<File> {
     Ok(file)
 }
 
-fn decode(text: &str) -> Answer<TodoList> {
+fn decode(text: &str) -> Answer<TodoList>
+    ensures valid { elim result [ Ok list ↦ specs.Valid 0 list.next list.items | Err _ ↦ ⊤ ] }
+{
     let invalid = "保存データが不正です";
     if !text.ends_with('\n') || text.contains('\r') { return Err(invalid); }
     let mut lines = text.lines();
@@ -106,4 +108,26 @@ fn round_trip() {
     let data = "4\n1\t1\t仕事\n3\t0\t🏃\n";
     assert_eq!(encode(&decode(data).unwrap()), data);
     assert!(decode("3\n2\t0\ta\n2\t1\tb\n").is_err());
+}
+
+#[test]
+fn decode_after_encode() {
+    let mut items = Vec::new();
+    items.push(Todo { id: 2, done: true, title: "  朝 🏃  ".to_string() });
+    items.push(Todo { id: 9, done: false, title: "夕方".to_string() });
+    let original = TodoList { next: 42, items };
+    let restored = decode(&encode(&original)).unwrap();
+    assert_eq!(restored.next, original.next);
+    assert_eq!(restored.items.len(), original.items.len());
+    let mut i = 0usize;
+    while i < original.items.len() && i < restored.items.len() {
+        assert_eq!(restored.items[i].id, original.items[i].id);
+        assert_eq!(restored.items[i].done, original.items[i].done);
+        assert_eq!(restored.items[i].title, original.items[i].title);
+        i += 1;
+    }
+    let empty = TodoList { next: u64::MAX, items: Vec::new() };
+    let restored = decode(&encode(&empty)).unwrap();
+    assert_eq!(restored.next, u64::MAX);
+    assert!(restored.items.is_empty());
 }
