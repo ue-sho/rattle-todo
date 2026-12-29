@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
 
+#[unconfined]
 pub fn path() -> Answer<String> {
     match env::var("TODO_FILE") {
         Ok(name) if !name.is_empty() => Ok(name),
@@ -19,6 +20,7 @@ pub fn path() -> Answer<String> {
 }
 
 // Refuse existing links and special files. The containing directory must be trusted.
+#[unconfined]
 fn regular_or_missing(path: &str) -> Answer<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => Ok(()),
@@ -27,6 +29,7 @@ fn regular_or_missing(path: &str) -> Answer<()> {
     }
 }
 
+#[unconfined]
 pub fn lock(path: &str) -> Answer<File> {
     let name = format!("{}.lock", path);
     regular_or_missing(&name)?;
@@ -59,6 +62,7 @@ fn decode(text: &str) -> Answer<TodoList> {
     Ok(TodoList { next, items })
 }
 
+#[unconfined]
 pub fn load(path: &str) -> Answer<TodoList> {
     regular_or_missing(path)?;
     match fs::read_to_string(path) {
@@ -77,6 +81,7 @@ fn encode(list: &TodoList) -> String {
     data
 }
 
+#[unconfined]
 pub fn save(path: &str, list: &TodoList) -> Answer<()> {
     let pid = std::process::id();
     for attempt in 0..64u32 {

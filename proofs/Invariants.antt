@@ -1,13 +1,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.todo.crate.given use domain-find-given
+from Rattle.todo.crate.given use domain-find-given, impl-TodoList-render-given
 from Rattle.todo.types use domain-Todo as Row
-from RattleGenerated.Prelude use Some, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌
+from RattleGenerated.Prelude use Some, length, ℕ, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
 from native.List use get_elem?
 
 abbrev pub domain-find {𝓁} : domain-find-given {𝓁, _}
 domain-find = record {
   loop-i = λ now. (j : ℕ) (t : Row) → j < now.i → get_elem? now.items.now j ≡ Some t → t.id ≢ now.id;
   loop-i-measure = λ now. length now.items - now.i;
+}
+
+abbrev pub impl-TodoList-render {𝓁} : impl-TodoList-render-given {𝓁, _}
+impl-TodoList-render = record {
+  loop-i = λ now. now.remaining ≤ now.i;
 }
