@@ -1,50 +1,68 @@
 # rattle-todo
 
-[Rattle](https://github.com/anthropics/rattle) の Rust 方言でタスクの状態を更新する CLI。日本語に対応し、削除した ID は再利用しません。
+[Rattle](https://github.com/anthropics/rattle) の契約と AnTT の証明を、永続化する TODO CLI に適用する実験です。Rattle は Rust に似た依存型言語で、関数の契約から中間表現 MIR に対する証明義務を生成します。
 
-## すぐに試す
+WSL2 上で公式コンパイラの Stage 0〜5 を構築し、通常の検証付きビルドで生成した x86-64 Linux 用 CLI を実行しました。Rattle 単体 7 件、CLI 統合 14 件が合格しました。追加・状態変更・編集・削除には、実際のベクタと独立モデルの全 ID が更新後も一致することを示す契約があります。
 
-Linux / WSL2 と Python 3.9 以上を使います。追加パッケージは不要です。
-ビルド前は Python の参照実装で動きます。
+## 構成
+
+- [src/main.rt](src/main.rt) が引数を解釈し、一覧表示とコマンドの適用を担当します。
+- [src/domain.rt](src/domain.rt) が Rattle の契約付きで追加・更新・削除・採番を扱います。
+- [src/store.rt](src/store.rt) が UTF-8 TSV の検査、ロック、保存を担当します。
+- [model/src/Lib.antt](model/src/Lib.antt) は ID からタスクへの写像を使った独立モデルです。
+- Bash は CLI の操作と期待値の比較に使います。アプリの代替起動経路はありません。
+
+## ビルド手順
+
+Windows では WSL2 の Ubuntu 内に配置します。`/mnt/c` は避け、`~/develop/rattle-todo` で次のコマンドを実行します。
+
+AVX2 対応 x86-64 Linux とネットワークが必要です。公式の構築目安は 12 コア・32 GiB で 4〜6 時間です。ディスクは作業領域とキャッシュ込みで 30 GiB 以上を推奨します。Git、GCC、GNU coreutils、Bash 4.4 以上、curl、Make、GNU time、util-linux を用意してください。
 
 ```sh
-python3 todo.py add "牛乳を買う"
-python3 todo.py add "本を返す"
-python3 todo.py done 1
-python3 todo.py list
+make setup
+export PATH="$HOME/.cargo/bin:$PATH"
+make bootstrap
+make samples
+make model
+make build
+make test
+make verify
+make demo
+make run
 ```
 
-初回の表示例
+隣のディレクトリに公式リポジトリを取得します。公式 SHA、再開方法、Docker の使い方は [開発手順](docs/development.md) を参照してください。先にモデルだけを検査するには setup 後に `make model` を実行します。
+
+## CLI 使用例
+
+```sh
+export TODO_FILE="$(mktemp -d)/tasks.tsv"
+./todo add "英語を勉強する"
+./todo add "5km走る"
+./todo list
+./todo done 1
+./todo list --completed
+./todo undo 1
+./todo edit 1 "英語を30分勉強する"
+./todo delete 2
+./todo list --pending
+```
+
+既定の保存先は `$HOME/.local/share/rattle-todo/tasks.tsv` です。TODO_FILE を設定する場合は親ディレクトリを先に作ります。タイトルは Unicode スカラー値 1〜240 個で、空白のみの文字列と制御文字を拒否します。絞り込み時も末尾の件数は全体を示します。
+
+最後の `list --pending` の出力です。
 
 ```text
-[x] #1 牛乳を買う
-[ ] #2 本を返す
-残り 1 / 2 件
+[ ] #1 英語を30分勉強する
+残り 1 / 1 件
 ```
 
-`python3 todo.py undo 1` で未完了に戻し、`python3 todo.py delete 2` で削除します。
-削除は取り消せません。タイトルは1〜240文字で、タブと改行は使えません。
+## 検証状況
 
-## Rattle で動かす
+AnTT の独立モデルで、追加・削除による件数変化、編集時の状態保持、完了・未完了の効果と冪等性、対象外の行の保存、任意の有限操作列を通じた発番上限と削除 ID の非再利用を検査しました。状態変更を無効にした負例では 2 宣言が拒否され、正常版の再検査で 52 宣言が受理されました。
 
-1. このリポジトリの隣に [anthropics/rattle](https://github.com/anthropics/rattle/tree/main/rattle#building-from-source) を clone し、リンク先の手順でコンパイラを構築します。公式の目安は AVX2 対応 x86-64 Linux、メモリ32 GiB、12コアで4〜6時間です。
-2. このリポジトリのルートで次を実行します。
+通常ビルドはメモリ安全性と関数契約を検査します。生成した検証結果と実行バイナリをバイト比較してからテストします。`make verify` は、完了状態の反転、編集時の ID 破壊、カウンターの更新漏れについて、想定した契約違反と復元後のビルド成功を確認します。
 
-```sh
-RATTLE_DIR=../rattle/rattle bash build.sh rattle
-TODO_ENGINE=rattle python3 -m unittest -v
-TODO_ENGINE=rattle python3 todo.py list
-```
+証明の対象はメモリ上の更新です。入力検査、TSV の読み書き、排他制御、電源断時の耐久性は機能証明の範囲外です。信頼できるローカルディレクトリを使ってください。
 
-`todo-rattle` が存在すると通常の実行でも自動的に選択します。明示的に指定したエンジンが起動できない場合はエラーで停止します。
-
-### 検証範囲
-
-- [src/main.rt](src/main.rt) が一覧の整形と状態更新を行います。[todo.py](todo.py) が引数とデータの検査、排他ロック、ファイルの置き換えを担当します。
-- 上記のビルドは開発用の `--unproved` を使います。形式検証は未実施です。検証を試す場合は [公式の外部モジュール例](https://github.com/anthropics/rattle/tree/main/rattle/tests/outside) に沿った設定で `bazel build //:todo` を実行してください。成功しても業務仕様の正しさまでは保証しません。研究用のため信頼できるローカルデータのみで試してください。
-- Rattle のコンパイルと Bazel の検証は未確認です。Rust 互換性の確認には `bash build.sh rust` と `TODO_ENGINE=rust python3 -m unittest -v` を使えます。先頭の方言指定だけを省いて rustc に渡します。
-- `TODO_ENGINE=python python3 -m unittest -v` で参照実装をテストできます。テストは一時ファイル上で行います。
-
-## 保存先
-
-既定は `~/.local/share/rattle-todo/tasks.tsv` です。先頭行は次の ID、以降は ID、完了フラグ、タイトルのタブ区切りです。別のリストを使うには `export TODO_FILE="$HOME/work.tsv"` を指定します。データの同期や暗号化は行いません。
+[設計](docs/architecture.md) · [証明範囲](docs/formal-verification.md) · [考察](docs/findings.md)

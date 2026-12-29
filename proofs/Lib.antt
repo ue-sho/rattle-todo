@@ -1,0 +1,108 @@
+pub mod Refinement
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.todo.crate.needs use domain-find-returns-clause-found-goal,
+    domain-add-returns-clause-refinement-goal, domain-mark_by_id-returns-clause-refinement-goal,
+    domain-edit_by_id-returns-clause-refinement-goal, domain-delete_by_id-returns-clause-refinement-goal
+from Rattle.todo.crate.proofs.Refinement use on_insert, on_miss, on_mark, on_edit, on_delete
+from Rattle.todo.specs use Found, pending_row
+from TodoModel use status, rename, empty, delete, blocked_insert, can_advance, exhausted, bytes
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌, ◌∙◌
+from Prim.Native.Nat use ◌≤◌, ◌<◌, ◌+◌
+
+-- On the None return, the loop has ruled out each occupied index.
+pub domain-find-returns-clause-found {𝓁} : domain-find-returns-clause-found-goal {𝓁}
+domain-find-returns-clause-found known = (
+  λ i eq. absurd (grind only eq),
+  λ i t eq _. absurd (grind only eq),
+  λ _ i t at. known.loop-i.invariant i t
+    (omega (known.len.ensures.value, known.loop-i-test.is, at_bound known.args.items.now i at)) at
+)
+
+pub domain-add-returns-clause-refinement {𝓁} : domain-add-returns-clause-refinement-goal {𝓁}
+domain-add-returns-clause-refinement known s t title rel =
+  let xs = known.args.items.old in
+  let n = known.args.next.old in
+  let eq = known.advance.ensures.exact in
+  let cases : (n < 18446744073709551615) ⊎ (18446744073709551615 ≤ n) = omega in
+  elim known.match-advance.branch [
+    inl way ↦
+      let full : 18446744073709551615 ≤ s.next = elim cases [
+          inl lt ↦ absurd (grind only (way.in-None.is, eq, can_advance n lt))
+        | inr ge ↦ omega rel.0
+        ] in
+      rw (way.end-items, known.end-next, way.next-is, blocked_insert s t full) rel
+  | inr way ↦
+      let lt : n < 18446744073709551615 = elim cases [
+          inl lt ↦ lt
+        | inr ge ↦ absurd (grind only (way.in-Some.is, eq, exhausted n ge))
+        ] in
+      let inc : known.args.next.new ≡ s.next + 1 =
+        grind only (known.end-next, way.next-is, way.in-Some.is, eq, can_advance n lt, rel.0) in
+      let row : way.pending.result ≡ pending_row s.next (bytes t) =
+        λ j. record { id = (way.pending.ensures.identity ∙ rel.0) j;
+                       done = way.pending.ensures.initial j;
+                       title = (way.pending.ensures.named ∙ title) j } in
+      rw (way.append.ensures.rows, row, inc)
+        (on_insert xs s t (rw rel.0 at rel) (omega rel.0))
+  ]
+
+pub domain-mark_by_id-returns-clause-refinement {𝓁} : domain-mark_by_id-returns-clause-refinement-goal {𝓁}
+domain-mark_by_id-returns-clause-refinement known s rel =
+  let xs = known.args.items.old in
+  let id = known.args.id in
+  let found : Found xs id known.find.result = rw known.deref.ensures.value at known.find.ensures.found in
+  elim known.match-find.branch [
+    inl way ↦ rw way.end-items (on_miss xs s id (status known.args.value) refl rel (found.2 way.in-None.is))
+  | inr way ↦
+      let i = way.in-Some.field-0 in
+      let t = way.element-value.value in
+      let at = rw way.deref_mut.ensures.before at way.element-value.is in
+      let selected = found.1 i t way.in-Some.is at in
+      let row : way.borrow-set_done.new ≡ record t { done = known.args.value } =
+        λ j. record { id = way.set_done.ensures.identity j;
+                       done = way.set_done.ensures.status j;
+                       title = way.set_done.ensures.title_kept j } in
+      rw (← way.deref_mut.ensures.after, way.end-value, way.deref_mut.ensures.before, row, ← selected)
+        (on_mark xs s i t known.args.value rel at)
+  ]
+
+pub domain-edit_by_id-returns-clause-refinement {𝓁} : domain-edit_by_id-returns-clause-refinement-goal {𝓁}
+domain-edit_by_id-returns-clause-refinement known s name title rel =
+  let xs = known.args.items.old in
+  let id = known.args.id in
+  let found : Found xs id known.find.result = rw known.deref.ensures.value at known.find.ensures.found in
+  elim known.match-find.branch [
+    inl way ↦ rw way.end-items (on_miss xs s id (rename name) refl rel (found.2 way.in-None.is))
+  | inr way ↦
+      let i = way.in-Some.field-0 in
+      let t = way.element-value.value in
+      let at = rw way.deref_mut.ensures.before at way.element-value.is in
+      let selected = found.1 i t way.in-Some.is at in
+      let row : way.borrow-edit.new ≡ record t { title = bytes name } =
+        λ j. record { id = way.edit.ensures.identity j;
+                       done = way.edit.ensures.status_kept j;
+                       title = (way.edit.ensures.renamed ∙ title) j } in
+      rw (← way.deref_mut.ensures.after, way.end-value, way.deref_mut.ensures.before, row, ← selected)
+        (on_edit xs s i t name rel at)
+  ]
+
+pub domain-delete_by_id-returns-clause-refinement {𝓁} : domain-delete_by_id-returns-clause-refinement-goal {𝓁}
+unfolding delete
+domain-delete_by_id-returns-clause-refinement known s rel =
+  let xs = known.args.items.old in
+  let id = known.args.id in
+  let found : Found xs id known.find.result = rw known.deref.ensures.value at known.find.ensures.found in
+  elim known.match-find.branch [
+    inl way ↦ rw way.end-items (on_miss xs s id (λ _. empty) refl rel (found.2 way.in-None.is))
+  | inr way ↦
+      let i = way.in-Some.field-0 in
+      let t = way.delete_at.result in
+      let at = way.delete_at.ensures.removed in
+      let selected = found.1 i t way.in-Some.is at in
+      rw (way.delete_at.ensures.rows, ← selected) (on_delete xs s i t rel at)
+  ]
