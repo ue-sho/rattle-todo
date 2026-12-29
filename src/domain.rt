@@ -102,6 +102,10 @@ pub fn add(items: &mut Vec<Todo>, next: &mut u64, title: String) -> bool
     ensures counter { result ≡ true → next.new ≡ next.old + 1 }
     ensures rows { result ≡ true → items.new ≡ items.old ++ [ specs.pending_row next.old title ] }
     ensures count { result ≡ true → length items.new ≡ length items.old + 1 }
+    ensures refinement {
+        (s : specs.State) (t : specs.Title) → title ≡ specs.bytes t →
+        specs.Related items.old next.old s → specs.Related items.new next.new (specs.step s (specs.insert t))
+    }
 {
     match advance(*next) {
         None => false,
@@ -121,6 +125,10 @@ pub fn mark_by_id(items: &mut Vec<Todo>, id: u64, value: bool) -> Option<usize>
         (i : ℕ) (t : types.domain-Todo) → result ≡ Some i → item_at items.old i ≡ Some t →
         items.new ≡ specs.marked items.old i t value
     }
+    ensures refinement {
+        (s : specs.State) → specs.Related items.old s.next s →
+        specs.Related items.new s.next (specs.step s (specs.mark id value))
+    }
 {
     match find(items, id) {
         None => None,
@@ -139,6 +147,10 @@ pub fn edit_by_id(items: &mut Vec<Todo>, id: u64, title: String) -> Option<usize
         (i : ℕ) (t : types.domain-Todo) → result ≡ Some i → item_at items.old i ≡ Some t →
         items.new ≡ specs.edited items.old i t title
     }
+    ensures refinement {
+        (s : specs.State) (name : specs.Title) → title ≡ specs.bytes name → specs.Related items.old s.next s →
+        specs.Related items.new s.next (specs.step s (specs.retitle id name))
+    }
 {
     match find(items, id) {
         None => None,
@@ -155,6 +167,10 @@ pub fn delete_by_id(items: &mut Vec<Todo>, id: u64) -> Option<usize>
     ensures count { (i : ℕ) → result ≡ Some i → length items.old ≡ length items.new + 1 }
     ensures rows {
         (i : ℕ) → result ≡ Some i → items.new ≡ take i items.old ++ drop (i + 1) items.old
+    }
+    ensures refinement {
+        (s : specs.State) → specs.Related items.old s.next s →
+        specs.Related items.new s.next (specs.step s (specs.erase id))
     }
 {
     match find(items, id) {

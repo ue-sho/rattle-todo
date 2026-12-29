@@ -1,5 +1,7 @@
 -- Use the exact definitions checked by make model.
-pub from TodoModel use Title, bytes, next_id, rename, represents, status, task
+pub from TodoModel use Title, bytes, next_id, rename, represents, status, task, State, step, insert, mark, retitle, erase
+from TodoModel use Rows, Slot, empty, put
+from std.List use [], ◌∷◌
 
 from Rattle.todo.types use domain-Todo as Row
 from RattleGenerated.Prelude use Bool, false, List, None, Option, Some, length, ℕ, ◌<◌, ◌≡◌, ◌≢◌
@@ -14,9 +16,24 @@ Found items id result =
 abbrev pub pending_row : ℕ → List ℕ → Row
 pending_row id title = record { id = id; done = false; title = title }
 
-
 abbrev pub marked : List Row → ℕ → Row → Bool → List Row
 marked rows i t done = set rows i (record t { done = done })
 
 abbrev pub edited : List Row → ℕ → Row → List ℕ → List Row
 edited rows i t title = set rows i (record t { title = title })
+
+-- The lower endpoint is exclusive. Adjacent bounds imply unique positive IDs.
+abbrev pub Valid : ℕ → ℕ → List Row → Type 0
+Valid lo next [] = lo < next
+Valid lo next (t ∷ rest) = (lo < t.id) × (t.title ≢ []) × Valid t.id next rest
+
+abbrev pub encode_slot : List ℕ → Bool → Slot
+encode_slot [] _ = empty
+encode_slot (x ∷ xs) done = task (record { first = x; rest = xs }) done
+
+abbrev pub view : List Row → Rows
+view [] = λ _. empty
+view (t ∷ rest) = put (view rest) t.id (encode_slot t.title t.done)
+
+abbrev pub Related : List Row → ℕ → State → Type 0
+Related rows next s = (next ≡ s.next) × Valid 0 next rows × ((k : ℕ) → view rows k ≡ s.rows k)

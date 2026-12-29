@@ -1,0 +1,245 @@
+-- Relate the actual vector in the Rattle contracts to the independent map.
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.todo.types use domain-Todo as Row
+from Rattle.todo.specs use Related, Valid, view, encode_slot, pending_row
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
+from TodoModel use Rows, Slot, State, Title, bytes, empty, task, put, hit, frame,
+    status, rename, modify, delete, add, step, insert, insert_ok, missing,
+    mark, idempotent, Action, run, no_reuse_history
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, false
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from native.List use take, drop, set, get_elem?
+
+abbrev slot : Row → Slot
+slot t = encode_slot t.title t.done
+
+abbrev Same : Rows → Rows → Type 0
+Same a b = (k : ℕ) → a k ≡ b k
+
+-- Commuting an update past an earlier, different key.
+lift : (x : Row) (a b : Rows) (id : ℕ) (v : Slot) → x.id < id →
+  Same b (put a id v) → Same (put b x.id (slot x)) (put (put a x.id (slot x)) id v)
+lift x a b id v lt eq k = elim (same_or_not k x.id) [
+  inl e ↦ rw (e, hit b x.id (slot x),
+      frame (put a x.id (slot x)) id v x.id (λ h. omega), hit a x.id (slot x)) refl
+  | inr other ↦ rw (frame b x.id (slot x) k other, eq k, frame a x.id (slot x) k other) refl
+]
+
+weaken : (xs : List Row) (lo mid n : ℕ) → lo < mid → Valid mid n xs → Valid lo n xs
+weaken [] lo mid n lt ok = omega
+weaken (x ∷ xs) lo mid n lt ok = (omega ok.0, ok.1, ok.2)
+
+bounds : (xs : List Row) (lo n : ℕ) → Valid lo n xs → lo < n
+bounds [] lo n ok = ok
+bounds (x ∷ xs) lo n ok = omega (ok.0, bounds xs x.id n ok.2)
+
+absent_below : (xs : List Row) (lo n k : ℕ) → Valid lo n xs → k ≤ lo → view xs k ≡ empty
+absent_below [] lo n k ok le = refl
+absent_below (x ∷ xs) lo n k ok le =
+  rw (frame (view xs) x.id (slot x) k (λ h. omega ok.0))
+    (absent_below xs x.id n k ok.2 (omega ok.0))
+
+absent : (xs : List Row) (id : ℕ) →
+  ((i : ℕ) (t : Row) → get_elem? xs i ≡ some t → t.id ≢ id) → view xs id ≡ empty
+absent [] id miss = refl
+absent (x ∷ xs) id miss =
+  rw (frame (view xs) x.id (slot x) id (λ e. miss 0 x refl (sym e)))
+    (absent xs id λ i t h. miss (suc i) t h)
+
+-- The located row denotes the model's unique value at its ID.
+located : (xs : List Row) (lo n i : ℕ) (t : Row) → Valid lo n xs → get_elem? xs i ≡ some t →
+    (lo < t.id) × (t.title ≢ []) × (view xs t.id ≡ slot t)
+located [] lo n i t ok at = absurd (grind only at)
+located (x ∷ xs) lo n zero t ok at =
+  let e : t ≡ x = grind only at in rw e (ok.0, ok.1, hit (view xs) x.id (slot x))
+located (x ∷ xs) lo n (suc i) t ok at =
+  let h = located xs x.id n i t ok.2 at in
+  (omega (ok.0, h.0), h.1, frame (view xs) x.id (slot x) t.id (λ e. omega h.0) ∙ h.2)
+
+named : (t : Title) → bytes t ≢ []
+named t eq = absurd (grind only eq)
+
+extend : (xs : List Row) (lo n : ℕ) (t : Title) → Valid lo n xs →
+  Valid lo (n + 1) (xs ++ [ pending_row n (bytes t) ]) ×
+  Same (view (xs ++ [ pending_row n (bytes t) ])) (put (view xs) n (task t false))
+extend [] lo n t ok = ((ok, named t, omega), λ _. refl)
+extend (x ∷ xs) lo n t ok =
+  let h = extend xs x.id n t ok.2 in
+  ((ok.0, ok.1, h.0), lift x (view xs) (view (xs ++ [ pending_row n (bytes t) ]))
+    n (task t false) (bounds xs x.id n ok.2) h.1)
+
+replace_at : (xs : List Row) (lo n i : ℕ) (t v : Row) → Valid lo n xs →
+  get_elem? xs i ≡ some t → v.id ≡ t.id → v.title ≢ [] →
+  Valid lo n (set xs i v) × Same (view (set xs i v)) (put (view xs) t.id (slot v))
+replace_at [] lo n i t v ok at _ _ = absurd (grind only at)
+replace_at (x ∷ xs) lo n zero t v ok at id ne =
+  let e : t ≡ x = grind only at in
+  let same : v.id ≡ x.id = rw id (rw e refl) in
+  ((omega (same, ok.0), ne, rw same ok.2), λ k.
+    elim (same_or_not k t.id) [
+      inl h ↦ rw (h, hit (view (x ∷ xs)) t.id (slot v), ← id, hit (view xs) v.id (slot v)) refl
+    | inr h ↦ rw (frame (view (x ∷ xs)) t.id (slot v) k h,
+        frame (view xs) v.id (slot v) k (λ eq. h (eq ∙ id)),
+        frame (view xs) x.id (slot x) k (λ eq. h (eq ∙ sym same ∙ id))) refl
+    ])
+replace_at (x ∷ xs) lo n (suc i) t v ok at id ne =
+  let h = replace_at xs x.id n i t v ok.2 at id ne in
+  ((ok.0, ok.1, h.0), lift x (view xs) (view (set xs i v)) t.id (slot v)
+    (located xs x.id n i t ok.2 at).0 h.1)
+
+abbrev remove_at : List Row → ℕ → List Row
+remove_at xs i = take i xs ++ drop (suc i) xs
+
+remove : (xs : List Row) (lo n i : ℕ) (t : Row) → Valid lo n xs → get_elem? xs i ≡ some t →
+  Valid lo n (remove_at xs i) × Same (view (remove_at xs i)) (put (view xs) t.id empty)
+remove [] lo n i t ok at = absurd (grind only at)
+remove (x ∷ xs) lo n zero t ok at =
+  let e : t ≡ x = grind only at in rw e
+  (weaken xs lo x.id n ok.0 ok.2, λ k. elim (same_or_not k x.id) [
+      inl h ↦ rw (h, hit (view (x ∷ xs)) x.id empty) (absent_below xs x.id n x.id ok.2 omega)
+    | inr h ↦ rw (frame (view (x ∷ xs)) x.id empty k h, frame (view xs) x.id (slot x) k h) refl
+    ])
+remove (x ∷ xs) lo n (suc i) t ok at =
+  let h = remove xs x.id n i t ok.2 at in
+  ((ok.0, ok.1, h.0), lift x (view xs) (view (remove_at xs i)) t.id empty
+    (located xs x.id n i t ok.2 at).0 h.1)
+
+-- Transport pointwise equality across map updates, including missing keys.
+put_same : (a b : Rows) (i : ℕ) (v : Slot) → Same a b → Same (put a i v) (put b i v)
+put_same a b i v eq k = rw (eq k) refl
+
+pub on_miss : (xs : List Row) (s : State) (id : ℕ) (f : Slot → Slot) (h : f empty ≡ empty) →
+  Related xs s.next s → ((i : ℕ) (t : Row) → get_elem? xs i ≡ some t → t.id ≢ id) →
+  Related xs s.next (modify s id f h)
+on_miss xs s id f h rel miss =
+  let gone = sym (rel.2 id) ∙ absent xs id miss in
+  (refl, rel.1, λ k. rel.2 k ∙ sym (missing s id f h gone k))
+
+pub on_insert : (xs : List Row) (s : State) (t : Title) → Related xs s.next s →
+    s.next < 18446744073709551615 →
+    Related (xs ++ [ pending_row s.next (bytes t) ]) (s.next + 1) (step s (insert t))
+unfolding add
+on_insert xs s t rel lt =
+  let h = extend xs 0 s.next t rel.1 in
+  rw (insert_ok s t lt)
+    (refl, h.0, λ k. h.1 k ∙ put_same (view xs) s.rows s.next (task t false) rel.2 k)
+
+on_change : (xs : List Row) (s : State) (i : ℕ) (t v : Row) (f : Slot → Slot) (h : f empty ≡ empty) →
+  Related xs s.next s → get_elem? xs i ≡ some t → v.id ≡ t.id → v.title ≢ [] → slot v ≡ f (slot t) →
+  Related (set xs i v) s.next (modify s t.id f h)
+on_change xs s i t v f h rel at id ne act =
+  let prior = sym (rel.2 t.id) ∙ (located xs 0 s.next i t rel.1 at).2 in
+  let r = replace_at xs 0 s.next i t v rel.1 at id ne in
+  (refl, r.0, λ k. r.1 k ∙ (rw (prior, ← act) (put_same (view xs) s.rows t.id (slot v) rel.2 k)))
+
+mark_slot : (name : List ℕ) (old b : Bool) → encode_slot name b ≡ status b (encode_slot name old)
+mark_slot [] old b = refl
+mark_slot (_ ∷ _) old b = refl
+
+pub on_mark : (xs : List Row) (s : State) (i : ℕ) (t : Row) (b : Bool) →
+  Related xs s.next s → get_elem? xs i ≡ some t →
+  Related (set xs i (record t { done = b })) s.next (modify s t.id (status b) refl)
+on_mark xs s i t b rel at =
+  on_change xs s i t (record t { done = b }) (status b) refl rel at refl
+    (located xs 0 s.next i t rel.1 at).1 (mark_slot t.title t.done b)
+
+edit_slot : (old : List ℕ) (b : Bool) (name : Title) → old ≢ [] →
+  encode_slot (bytes name) b ≡ rename name (encode_slot old b)
+edit_slot [] b name ne = absurd (ne refl)
+edit_slot (_ ∷ _) b name ne = refl
+
+pub on_edit : (xs : List Row) (s : State) (i : ℕ) (t : Row) (name : Title) →
+  Related xs s.next s → get_elem? xs i ≡ some t →
+  Related (set xs i (record t { title = bytes name })) s.next (modify s t.id (rename name) refl)
+on_edit xs s i t name rel at =
+  on_change xs s i t (record t { title = bytes name }) (rename name) refl rel at refl
+    (named name) (edit_slot t.title t.done name (located xs 0 s.next i t rel.1 at).1)
+
+pub on_delete : (xs : List Row) (s : State) (i : ℕ) (t : Row) →
+  Related xs s.next s → get_elem? xs i ≡ some t →
+  Related (take i xs ++ drop (i + 1) xs) s.next (delete s t.id)
+unfolding delete
+on_delete xs s i t rel at =
+  let h = remove xs 0 s.next i t rel.1 at in
+  let one : i + 1 ≡ suc i = omega in
+  rw one (refl, h.0, λ k. h.1 k ∙ put_same (view xs) s.rows t.id empty rel.2 k)
+
+-- Every well-formed list has a model, including [] with next = 1.
+unused : (xs : List Row) (lo n : ℕ) → Valid lo n xs → (k : ℕ) → n ≤ k → view xs k ≡ empty
+unused [] lo n ok k ge = refl
+unused (x ∷ xs) lo n ok k ge =
+  rw (frame (view xs) x.id (slot x) k (λ e. omega (bounds xs x.id n ok.2)))
+    (unused xs x.id n ok.2 k ge)
+
+pub canonical : (xs : List Row) (n : ℕ) → Valid 0 n xs → (s : State) × Related xs n s
+canonical xs n ok =
+  (record { next = n; rows = view xs; unused = unused xs 0 n ok }, (refl, ok, λ _. refl))
+
+pub initial : (s : State) × Related [] 1 s
+initial = canonical [] 1 omega
+
+occupied : (name : List ℕ) (b : Bool) → name ≢ [] → encode_slot name b ≢ empty
+occupied [] b ne = absurd (ne refl)
+occupied (_ ∷ _) b ne = λ eq. grind only eq
+
+-- Project a model history back to concrete positions in any related final vector.
+pub no_recycled_id : (s : State) (k : ℕ) (actions : List Action) (xs : List Row) (n : ℕ) →
+  k < s.next → Related xs n (run (delete s k) actions) →
+  (i : ℕ) (t : Row) → get_elem? xs i ≡ some t → t.id ≢ k
+no_recycled_id s k actions xs n lt rel i t at eq =
+  let h = located xs 0 n i t rel.1 at in
+  let gone = rel.2 k ∙ no_reuse_history s k lt actions in
+  occupied t.title t.done h.1 (sym h.2 ∙ (rw eq gone))
+
+-- Recovering the complete ordered vector from its map makes idempotence
+-- an equality of vectors, even when an ID is missing.
+abbrev decode : ℕ → Slot → Row
+decode id empty = pending_row id []
+decode id (task t b) = record { id = id; title = bytes t; done = b }
+
+roundtrip : (name : List ℕ) (id : ℕ) (b : Bool) → name ≢ [] →
+  decode id (encode_slot name b) ≡ record { id = id; title = name; done = b }
+roundtrip [] id b ne = absurd (ne refl)
+roundtrip (_ ∷ _) id b ne = refl
+
+head_ne : (x : Row) (xs : List Row) → x.title ≢ [] → view (x ∷ xs) x.id ≢ empty
+head_ne x xs ne = λ eq. occupied x.title x.done ne (sym (hit (view xs) x.id (slot x)) ∙ eq)
+
+same_vector : (xs ys : List Row) (lo n : ℕ) → Valid lo n xs → Valid lo n ys →
+  Same (view xs) (view ys) → xs ≡ ys
+same_vector [] [] lo n a b eq = refl
+same_vector [] (y ∷ ys) lo n a b eq = absurd (head_ne y ys b.1 (sym (eq y.id)))
+same_vector (x ∷ xs) [] lo n a b eq = absurd (head_ne x xs a.1 (eq x.id))
+same_vector (x ∷ xs) (y ∷ ys) lo n a b eq =
+  let ids : x.id ≡ y.id = elim (same_or_not x.id y.id) [
+      inl same ↦ same
+    | inr diff ↦
+        let cases : (x.id < y.id) ⊎ (y.id < x.id) = omega in
+        elim cases [
+          inl lt ↦ absurd (head_ne x xs a.1
+            (eq x.id ∙ frame (view ys) y.id (slot y) x.id diff ∙ absent_below ys y.id n x.id b.2 omega))
+        | inr gt ↦ absurd (head_ne y ys b.1
+            (sym (eq y.id) ∙ frame (view xs) x.id (slot x) y.id (λ e. diff (sym e)) ∙
+              absent_below xs x.id n y.id a.2 omega))
+        ]
+    ] in
+  let values : slot x ≡ slot y = sym (hit (view xs) x.id (slot x)) ∙ eq x.id ∙
+        (rw ids (hit (view ys) y.id (slot y))) in
+  let heads : x ≡ y = sym (roundtrip x.title x.id x.done a.1) ∙
+        (λ j. decode (ids j) (values j)) ∙ roundtrip y.title y.id y.done b.1 in
+  let tails : Same (view xs) (view ys) = λ k. elim (same_or_not k x.id) [
+      inl e ↦ absent_below xs x.id n k a.2 omega ∙ sym (absent_below ys y.id n k b.2 omega)
+    | inr diff ↦ sym (frame (view xs) x.id (slot x) k diff) ∙ eq k ∙
+        frame (view ys) y.id (slot y) k (λ h. diff (h ∙ sym ids))
+    ] in
+  let rest = same_vector xs ys x.id n a.2 (rw ids b.2) tails in
+  λ j. heads j ∷ rest j
+
+pub mark_twice : (s : State) (id : ℕ) (b : Bool) (once twice : List Row) →
+  Related once s.next (step s (mark id b)) →
+  Related twice s.next (step (step s (mark id b)) (mark id b)) → twice ≡ once
+mark_twice s id b once twice a c = same_vector twice once 0 s.next c.1 a.1
+  λ k. c.2 k ∙ idempotent s.rows id b k ∙ sym (a.2 k)

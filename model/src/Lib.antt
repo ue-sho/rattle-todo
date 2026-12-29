@@ -8,8 +8,8 @@ from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Path use refl, ◌≡◌
 
 pub record Title : Type 0 where
-  first : ℕ
-  rest : List ℕ
+  pub first : ℕ
+  pub rest : List ℕ
 
 pub data Slot : Type 0 where
   empty : Slot
@@ -56,11 +56,11 @@ idempotent rows k b i = rw (hit rows k (status b (rows k)), stable b (rows k))
     go false v w = refl
 
 pub record State : Type 0 where
-  next : ℕ
-  rows : Rows
-  unused : (i : ℕ) → next ≤ i → rows i ≡ empty
+  pub next : ℕ
+  pub rows : Rows
+  pub unused : (i : ℕ) → next ≤ i → rows i ≡ empty
 
-pub add : State → Title → State
+unfoldable pub add : State → Title → State
 add s t = record {
   next = s.next + 1;
   rows = put s.rows s.next (task t false);
@@ -72,7 +72,7 @@ pub fresh : (s : State) (t : Title) →
 unfolding add
 fresh s t = (s.unused s.next omega, hit s.rows s.next (task t false))
 
-pub delete : State → ℕ → State
+unfoldable pub delete : State → ℕ → State
 delete s k = record {
   next = s.next;
   rows = put s.rows k empty;
