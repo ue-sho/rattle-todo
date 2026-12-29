@@ -43,6 +43,9 @@ negative domain set_done status 's/item.done = value;/item.done = !value;/'
 negative domain edit identity 's/item.title = title;/item.title = title; item.id = 0;/'
 negative domain advance fresh 's/Some(next + 1)/Some(next)/'
 negative store decode valid 's/Ok(TodoList { next, items })/Ok(TodoList { next: previous, items })/'
+grep -F '    goal returns-clause-inverse,' logs/rattle-negative-decode.log
+negative store status flag 's/"1" => Ok(true)/"1" => Ok(false)/'
+negative store round_trip restored 's/decode(&encode(list))/decode("1\\n")/'
 diff -qr src "$pkg/src"
 bazel build --jobs="$bazel_jobs" :todo
 cmp bazel-bin/todo.verdict todo

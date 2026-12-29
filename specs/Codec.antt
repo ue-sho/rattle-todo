@@ -1,0 +1,52 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from Rattle.core.specs.Text.Char use is_control, is_whitespace
+from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all
+from Rattle.todo.types use domain-Todo as Row
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Clean : ℕ → Bytes → Type 0
+Clean _ [] = Unit {0}
+Clean sep (b ∷ rest) = (b ≢ sep) × Clean sep rest
+
+abbrev pub Allowed : ℕ → Bool → List ℕ → Type 0
+Allowed _ seen [] = seen ≡ true
+Allowed count seen (c ∷ rest) = (count < 240) × (is_control c ≡ false) ×
+  Allowed (count + 1) (cond (is_whitespace c) seen true) rest
+
+abbrev pub Accept : ℕ → Bool → Bytes → Type 0
+Accept count seen text = (chars : List ℕ) × AreScalars chars × (text ≡ encode_all chars) × Allowed count seen chars
+
+abbrev pub Name : Bytes → Type 0
+Name text = Accept 0 false text × Clean 10 text
+
+abbrev pub Good : ℕ → ℕ → List Row → Type 0
+Good lo n [] = lo < n
+Good lo n (t ∷ rest) = (lo < t.id) × (t.id < n) × Name t.title × Good t.id n rest
+
+abbrev pub Storable : ℕ → List Row → Type 0
+Storable n xs = (0 < n) × (n ≤ 18446744073709551615) × Good 0 n xs
+
+abbrev pub flag : Bool → Bytes
+flag done = cond done [ 49 ] [ 48 ]
+
+abbrev pub line : Row → Bytes
+line t = of_natural t.id ++ (9 ∷ (flag t.done ++ (9 ∷ (t.title ++ [ 10 ]))))
+
+abbrev pub body : List Row → Bytes
+body [] = []
+body (t ∷ rest) = line t ++ body rest
+
+abbrev pub snapshot : ℕ → List Row → Bytes
+snapshot n xs = of_natural n ++ (10 ∷ body xs)
+
+
+abbrev pub Pending : ℕ → List Row → ℕ → List Row → Bytes → Type 0
+Pending n xs previous items rest =
+  (left : List Row) × (xs ≡ items ++ left) × (rest ≡ body left) × Good previous n left

@@ -25,6 +25,9 @@ enum Command {
 }
 
 fn number(text: &str) -> Answer<u64>
+    ensures decimal {
+        (n : ℕ) → 0 < n → n ≤ 18446744073709551615 → text.now ≡ specs.digits n → result ≡ Ok n
+    }
     ensures positive { elim result [ Ok n ↦ 0 < n | Err _ ↦ ⊤ ] }
 {
     let n = text.parse::<u64>().map_err(|_| "IDは正の整数で指定してください")?;
@@ -36,10 +39,17 @@ fn number(text: &str) -> Answer<u64>
 
 fn title(text: &str) -> Answer<String>
     ensures named { elim result [ Ok name ↦ (name ≡ text.now) × (0 < length name) | Err _ ↦ ⊤ ] }
+    ensures accepts { specs.Name text.now → result ≡ Ok text.now }
 {
-    if text.trim().is_empty() || text.chars().count() > 240 || text.chars().any(|c| c.is_control()) {
-        return Err("タイトルには制御文字を含まない1〜240文字を指定してください");
+    let invalid = "タイトルには制御文字を含まない1〜240文字を指定してください";
+    let mut count = 0usize;
+    let mut seen = false;
+    for c in text.chars() {
+        if count >= 240 || c.is_control() { return Err(invalid); }
+        count += 1;
+        if !c.is_whitespace() { seen = true; }
     }
+    if !seen { return Err(invalid); }
     Ok(String::from(text))
 }
 

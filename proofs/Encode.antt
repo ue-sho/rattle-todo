@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Encode ⦃this_target : ThisTarget⦄ where
+
+use Rattle.todo.crate.needs as needs
+from Rattle.core.specs.Lemmas.Numbers.Decimal use reads_natural
+from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.todo.specs use flag
+from native.List use drop_of_length-le
+from std.List use append_assoc, append-nil
+from std.Logic use inl, inr
+from std.Path use ◌≡◌, refl
+
+pub number-returns-in_err-n-clause-decimal {𝓁} : needs.number-returns-in_err-n-clause-decimal-goal {𝓁}
+number-returns-in_err-n-clause-decimal k n pos fits eq =
+  let parsed = reads_natural k.parse.ensures.value n eq fits in
+  let mapped = rw parsed at k.map_err-n.ensures.value in
+  absurd (grind only (mapped.0, k.in_err-n.is))
+
+pub number-returns-then-not-eq-clause-decimal {𝓁} : needs.number-returns-then-not-eq-clause-decimal-goal {𝓁}
+number-returns-then-not-eq-clause-decimal k n pos fits eq =
+  let parsed = reads_natural k.parse.ensures.value n eq fits in
+  let mapped = rw parsed at k.map_err-n.ensures.value in
+  let same : k.in_ok-n.field-0 ≡ n = grind only (mapped.0, k.in_ok-n.is) in
+  elim k.after-if-n-eq0-2.branch [
+    inl w ↦ absurd (omega (pos, same, w.if-n-eq0.is))
+  | inr w ↦
+      let shown = (text_eq-eq w.deref.result.now k.args.text.now).1
+        (rw (w.deref.ensures.value, w.to_string.ensures.value, same, eq) refl) in
+      absurd (grind only (w.eq.ensures.value, shown, w.if-not-eq.is))
+  ]
+
+pub number-returns-clause-decimal {𝓁} : needs.number-returns-clause-decimal-goal {𝓁}
+number-returns-clause-decimal k n pos fits eq =
+  let parsed = reads_natural k.parse.ensures.value n eq fits in
+  let mapped = rw parsed at k.map_err-n.ensures.value in
+  grind only (mapped.0, k.in_ok-n.is)
+
+pub store-write_row-returns-clause-row {𝓁} : needs.store-write_row-returns-clause-row-goal {𝓁}
+store-write_row-returns-clause-row k =
+  let f : k.if-done.value.now ≡ flag k.args.item.now.done = elim k.if-done.branch [
+    inl w ↦ rw (w.value-is, w.if-done.is) refl
+  | inr w ↦ rw (w.value-is, w.if-done.is) refl
+  ] in
+  rw (k.push_str-6.ensures.value, k.push_str-5.ensures.value, k.push_str-4.ensures.value,
+      k.push_str-3.ensures.value, k.push_str-2.ensures.value, k.push_str.ensures.value,
+      k.as_str.ensures.value, f, k.deref.ensures.value, k.to_string.ensures.value)
+    (grind only append_assoc)
+
+pub store-encode-loop-i-init {𝓁} : needs.store-encode-loop-i-init-goal {𝓁}
+store-encode-loop-i-init k =
+  rw (k.push_str.ensures.value, k.to_string-data.ensures.value) (grind only append_assoc)
+
+pub store-encode-loop-i-preserved {𝓁} : needs.store-encode-loop-i-preserved-goal {𝓁}
+store-encode-loop-i-preserved k =
+  let at = rw k.deref.ensures.value at k.element-value.is in
+  let tail = drop_at k.args.list.now.items k.loop-i.i at in
+  let inv = rw tail at k.loop-i.invariant in
+  grind only (k.write_row.ensures.row, k.i.is, inv, append_assoc)
+
+pub store-encode-returns-clause-bytes {𝓁} : needs.store-encode-returns-clause-bytes-goal {𝓁}
+store-encode-returns-clause-bytes k =
+  let empty = drop_of_length-le k.args.list.now.items {i = k.loop-i.i}
+    (omega (k.loop-i-test.is, k.len.ensures.value)) in
+  let inv = rw empty at k.loop-i.invariant in
+  grind only (inv, append-nil)

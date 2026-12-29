@@ -1,9 +1,30 @@
-pub mod Refinement
+pub mod Names
+pub mod Fields
+pub mod Encode
 pub mod Snapshot
+pub mod Refinement
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.todo.crate.proofs.Snapshot use title-returns-clause-named, store-decode-loop-line-preserved
+pub from Rattle.todo.crate.proofs.Snapshot use
+    store-decode-returns-in_err-next-clause-inverse,
+    store-decode-loop-rest-init,
+    store-decode-prove,
+    store-decode-loop-rest-preserved,
+    store-sample_list-returns-clause-storable
+pub from Rattle.todo.crate.proofs.Encode use
+    number-returns-in_err-n-clause-decimal,
+    number-returns-then-not-eq-clause-decimal,
+    number-returns-clause-decimal,
+    store-write_row-returns-clause-row,
+    store-encode-loop-i-init,
+    store-encode-loop-i-preserved,
+    store-encode-returns-clause-bytes
+pub from Rattle.todo.crate.proofs.Fields use
+    store-field_or_empty-returns-clause-split,
+    store-read_row-prove
+pub from Rattle.todo.crate.proofs.Names use
+    title-loop-c-preserved
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.todo.crate.needs use domain-find-returns-clause-found-goal,

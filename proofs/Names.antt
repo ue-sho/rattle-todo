@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Names ⦃this_target : ThisTarget⦄ where
+
+use Rattle.todo.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Text.Utf8 use took_first, encode_length
+from Rattle.core.specs.Text.Utf8 use IsFirst
+from Rattle.core.specs.Text.Char use is_control, is_whitespace
+from Rattle.todo.specs use Accept, Bytes
+from native.List use lengths
+from std.Bool use Bool, true, false, cond
+from std.Logic use inl, inr
+from std.Path use ◌≡◌, sym, ◌∙◌
+
+step : {n : ℕ} {seen : Bool} {text : Bytes} (c : ℕ) (rest : Bytes) →
+  Accept n seen text → IsFirst text c rest →
+  (n < 240) × (is_control c ≡ false) × Accept (n + 1) (cond (is_whitespace c) seen true) rest
+step c rest h first =
+  let read = took_first h.0 c rest h.1 (first.0, sym h.2 ∙ first.1) in
+  let ok = rw read.3 at h.3 in
+  (ok.0, ok.1, (read.0, read.1, read.2, ok.2))
+
+pub title-loop-c-preserved {𝓁} : needs.title-loop-c-preserved-goal {𝓁}
+title-loop-c-preserved k =
+  let first = rw k.in-Some.is at k.next.ensures.value.lower in
+  let c = k.in-Some.field-0 in
+  let seen : k.if-not-is_whitespace.seen ≡ cond (is_whitespace c) k.loop-c.seen true =
+    elim k.if-not-is_whitespace.branch [
+      inl w ↦ rw (← k.is_whitespace.ensures.value, w.if-not-is_whitespace.is) w.seen-is
+    | inr w ↦ rw (← k.is_whitespace.ensures.value, w.if-not-is_whitespace.is) w.seen-is
+    ] in
+  (λ h. rw (k.count.is, seen) (step c k.borrow-next.new (k.loop-c.invariant.0 h) first).2,
+   λ empty. absurd (grind only ((k.loop-c.invariant.1 empty).0, first.1, encode_length c, lengths)))

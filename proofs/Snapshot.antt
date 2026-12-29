@@ -1,24 +1,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Snapshot ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌<◌, ◌-◌
-from Rattle.core.specs.Lemmas.Text.Pattern use strips_shorten
-from Rattle.core.specs.Text.Str.Pattern use drop_last
-from Rattle.todo.crate.needs use title-returns-clause-named-goal, store-decode-loop-line-preserved-goal
-from Rattle.todo.specs use Valid
+from Prim.Native.Nat use ℕ, ◌<◌
+use Rattle.todo.crate.needs as needs
+from Rattle.todo.crate.proofs.Fields use decimal
+from native.List use lengths
+from Rattle.todo.specs use Valid, Bytes, Pending, digits, body
 from Rattle.todo.types use domain-Todo as Row
-from native.List use length, drop, length-drop, length-take
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use append_assoc, append-nil, List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ◌≡◌
-
-pub title-returns-clause-named {𝓁} : title-returns-clause-named-goal {𝓁}
-title-returns-clause-named known =
-  let trimmed = known.trim.ensures.value in
-  let start = strips_shorten _ drop _ _ trimmed.1.0 (λ n xs. omega (length-drop n xs)) in
-  let end = strips_shorten _ drop_last _ _ trimmed.2.0 (λ n xs. omega (length-take (length xs - n) xs)) in
-  let nonempty : 0 < length known.trim.result.now = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
-  (known.from.ensures.value, rw known.from.ensures.value (omega (start, end, nonempty)))
+from std.Path use ◌≡◌, refl
 
 -- The parsed prefix is bounded by the next accepted ID. The new last row
 -- makes the same fact available for every larger bound.
@@ -28,10 +19,66 @@ extend_prefix [] lo t limit ok named below = (ok, named, below)
 extend_prefix (x ∷ xs) lo t limit ok named below =
   (ok.0, ok.1, extend_prefix xs x.id t limit ok.2 named below)
 
-pub store-decode-loop-line-preserved {𝓁} : store-decode-loop-line-preserved-goal {𝓁}
-store-decode-loop-line-preserved known =
-  let row : Row = record { id = known.in_ok-id.field-0; done = known.after-if-eq.done; title = known.in_ok-name.field-0 } in
-  let named = rw known.in_ok-name.is at known.title-name.ensures.named in
-  let before = known.loop-line.invariant.1 row.id known.if-id-previous.is in
-  (known.if-id-next.is, λ limit below. rw known.push.ensures.value
-    (extend_prefix known.loop-line.items 0 row limit before (λ eq. grind only (eq, named.1)) below))
+more : (left : List Row) → body left ≢ [] →
+  (t : Row) × (ts : List Row) × (left ≡ t ∷ ts)
+more [] bad = absurd (bad refl)
+more (x ∷ xs) _ = (x, xs, refl)
+
+end : (left : List Row) → body left ≡ [] → left ≡ []
+end [] _ = refl
+end (x ∷ xs) eq = absurd (grind only (eq, lengths))
+
+finish : {n previous : ℕ} {xs items : List Row} {rest : Bytes} →
+  Pending n xs previous items rest → rest ≡ [] → items ≡ xs
+finish p done = grind only (p.1, end p.0 (grind only (p.2, done)), append-nil)
+
+pub store-decode-returns-in_err-next-clause-inverse {𝓁} : needs.store-decode-returns-in_err-next-clause-inverse-goal {𝓁}
+store-decode-returns-in_err-next-clause-inverse k n xs ok eq =
+  let head = k.field_or_empty-header.ensures.split (digits n) (body xs) 10 refl omega (decimal 10 n omega) eq in
+  let read = k.number-next.ensures.decimal n ok.0 ok.1 head.0 in
+  grind only (k.in_err-next.is, read)
+
+pub store-decode-loop-rest-init {𝓁} : needs.store-decode-loop-rest-init-goal {𝓁}
+store-decode-loop-rest-init k =
+  let pos = rw k.in_ok-next.is at k.number-next.ensures.positive in
+  (pos, λ limit lt. rw k.new-items.ensures.value lt,
+   λ n xs ok eq.
+     let head = k.field_or_empty-header.ensures.split (digits n) (body xs) 10 refl omega (decimal 10 n omega) eq in
+     let read = k.number-next.ensures.decimal n ok.0 ok.1 head.0 in
+     let p : Pending n xs 0 k.new-items.result k.field_or_empty-header.result.1.now =
+       (xs, rw k.new-items.ensures.value refl, head.1, ok.2) in
+     (grind only (k.in_ok-next.is, read), p, finish p))
+
+pub store-decode-prove {𝓁} : needs.store-decode-prove-goal {𝓁}
+store-decode-prove k n xs ok eq =
+  let inv = k.loop-rest.invariant.2 n xs ok eq in
+  let p = inv.1 in
+  let split = more p.0 (λ empty. grind only (empty, p.2, k.loop-rest-test.is, k.is_empty.ensures.value)) in
+  let good = rw split.2 at p.3 in
+  let read = k.read_row-parsed.ensures.inverse split.0 (body split.1)
+    (omega good.0) (omega (good.1, ok.1)) good.2 (rw split.2 at p.2) in
+  let same : xs ≡ (k.loop-rest.items ++ [ split.0 ]) ++ split.1 =
+    rw append_assoc (rw split.2 at p.1) in
+  let tail : Pending n xs split.0.id (k.loop-rest.items ++ [ split.0 ]) (body split.1) =
+    (split.1, same, refl, good.3) in
+  grind only (read, tail, good.0, good.1, inv.0)
+
+pub store-decode-loop-rest-preserved {𝓁} : needs.store-decode-loop-rest-preserved-goal {𝓁}
+store-decode-loop-rest-preserved k =
+  let row = k.in_ok-parsed.field-0.0 in
+  let named = rw k.in_ok-parsed.is at k.read_row-parsed.ensures.named in
+  let before = k.loop-rest.invariant.1 row.id k.if-id-previous.is in
+  (k.if-id-next.is, λ limit below. rw k.push.ensures.value
+    (extend_prefix k.loop-rest.items 0 row limit before named below),
+   λ n xs ok eq.
+     let read = rw k.in_ok-parsed.is at (k.prove n xs ok eq) in
+     let p = rw (← k.push.ensures.value) at read.2 in
+     ((k.loop-rest.invariant.2 n xs ok eq).0, p, finish p))
+
+pub store-sample_list-returns-clause-storable {𝓁} : needs.store-sample_list-returns-clause-storable-goal {𝓁}
+store-sample_list-returns-clause-storable k =
+  rw (k.push-2.ensures.value, k.push.ensures.value, k.new-items.ensures.value,
+      k.to_string.ensures.value, k.to_string-2.ensures.value)
+    (omega, omega, (omega, omega,
+      (([ 32, 32, 26397, 32, 127939, 32, 32 ], grind, refl, grind), grind),
+      (omega, omega, (([ 22805, 26041 ], grind, refl, grind), grind), omega)))

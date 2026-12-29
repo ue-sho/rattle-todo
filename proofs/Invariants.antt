@@ -1,11 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.todo.crate.given use domain-find-given, impl-TodoList-render-given, store-decode-given
-from Rattle.todo.specs use Valid
+from Rattle.todo.crate.given use title-given, domain-find-given, impl-TodoList-render-given, store-decode-given, store-encode-given
+from Rattle.todo.specs use Accept, Valid, Storable, Pending, body, snapshot
 from Rattle.todo.types use domain-Todo as Row
-from RattleGenerated.Prelude use Some, length, ℕ, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
-from native.List use get_elem?
+from RattleGenerated.Prelude use false, Some, length, ℕ, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
+from native.List use get_elem?, drop
+from std.List use List, [], ◌++◌
 
 abbrev pub domain-find {𝓁} : domain-find-given {𝓁, _}
 domain-find = record {
@@ -20,6 +21,20 @@ impl-TodoList-render = record {
 
 abbrev pub store-decode {𝓁} : store-decode-given {𝓁, _}
 store-decode = record {
-  loop-line = λ now. (now.previous < now.next) ×
-    ((limit : ℕ) → now.previous < limit → Valid 0 limit now.items);
+  loop-rest = λ now. (now.previous < now.next) ×
+    ((limit : ℕ) → now.previous < limit → Valid 0 limit now.items) ×
+    ((n : ℕ) (xs : List Row) → Storable n xs → now.text.now ≡ snapshot n xs →
+      (now.next ≡ n) × Pending n xs now.previous now.items now.rest.now ×
+      (now.rest.now ≡ [] → now.items ≡ xs));
+}
+
+abbrev pub store-encode {𝓁} : store-encode-given {𝓁, _}
+store-encode = record {
+  loop-i = λ now. now.data ++ body (drop now.i now.list.now.items) ≡ snapshot now.list.now.next now.list.now.items;
+}
+
+abbrev pub title {𝓁} : title-given {𝓁, _}
+title = record {
+  loop-c = λ now. (Accept 0 false now.text.now → Accept now.count now.seen now.c-iterator) ×
+    (now.text.now ≡ [] → (now.c-iterator ≡ []) × (now.seen ≡ false));
 }
