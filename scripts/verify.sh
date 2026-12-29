@@ -14,16 +14,17 @@ build_copy() {
 }
 build_copy
 negative() {
-    local fn=$1 clause=$2 replacement=$3 log="$root/logs/rattle-negative-$1.log"
-    sed "$replacement" src/domain.rt >"$pkg/src/domain.rt"
-    if cmp -s src/domain.rt "$pkg/src/domain.rt"; then
+    local module=$1 fn=$2 clause=$3 replacement=$4 log="$root/logs/rattle-negative-$2.log"
+    local source="src/$module.rt"
+    sed "$replacement" "$source" >"$pkg/$source"
+    if cmp -s "$source" "$pkg/$source"; then
         echo "Mutation did not change $fn" >&2; exit 1
     fi
     local rc=0
     build_copy >"$log" 2>&1 || rc=$?
     # A proof skeleton is printed only for the first open goal. Match the actual
     # diagnostic block, including the function and the named postcondition.
-    if [[ $rc != 1 ]] || ! awk -v fn="domain-$fn" -v goal="returns-clause-$clause," '
+    if [[ $rc != 1 ]] || ! awk -v fn="$module-$fn" -v goal="returns-clause-$clause," '
         /^error:/ {
             errors++
             relevant = ($2 == "`" fn "`" && /has goals that its tactic doesn/)
@@ -35,13 +36,14 @@ negative() {
         tail -60 "$log" >&2
         exit 1
     fi
-    cp src/domain.rt "$pkg/src/domain.rt"
+    cp "$source" "$pkg/$source"
     build_copy
 }
-negative set_done status 's/item.done = value;/item.done = !value;/'
-negative edit identity 's/item.title = title;/item.title = title; item.id = 0;/'
-negative advance fresh 's/Some(next + 1)/Some(next)/'
-cmp src/domain.rt "$pkg/src/domain.rt"
+negative domain set_done status 's/item.done = value;/item.done = !value;/'
+negative domain edit identity 's/item.title = title;/item.title = title; item.id = 0;/'
+negative domain advance fresh 's/Some(next + 1)/Some(next)/'
+negative store decode valid 's/Ok(TodoList { next, items })/Ok(TodoList { next: previous, items })/'
+diff -qr src "$pkg/src"
 bazel build --jobs="$bazel_jobs" :todo
 cmp bazel-bin/todo.verdict todo
 echo "Restored Rattle build passed."
