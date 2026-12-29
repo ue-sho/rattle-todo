@@ -23,7 +23,7 @@ Rows は自然数から Slot への関数なので、同一キーに複数の値
 
 ## Rattle の検査対象
 
-Bazel の `rattle_logic` は同じ TodoModel を参照する。対応の定義 `represents` はモデルのタイトルの列と Rattle の String のバイト列、両者の完了状態の一致を求める。キーは別の ID 保持契約で扱う。契約は次の内容を検査するために記述した。実際の判定は [実行記録](run-log.md) に分けて記す。
+Bazel の `rattle_logic` は同じ TodoModel を参照する。対応の定義 `represents` はモデルのタイトルの列と Rattle の String のバイト列、両者の完了状態の一致を求める。キーは別の ID 保持契約で扱う。次の契約を通常のビルドで検査した。
 
 | 関数 | 検査対象 |
 | --- | --- |

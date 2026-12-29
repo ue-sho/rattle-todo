@@ -2,7 +2,7 @@
 
 ## 初回の構築
 
-公式は [3237c1496bb7566637d2bacf51c67d8c984d4e56](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) に固定する。`rattle-todo` と同じ階層に `rattle` を配置する。別の SHA の既存ツリーは上書きしない。Windows での配置、電源と tmux は [Windows 手順](windows-setup.md) を参照。
+公式は [3237c1496bb7566637d2bacf51c67d8c984d4e56](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) に固定する。`rattle-todo` と同じ階層に `rattle` を配置する。別の SHA の既存ツリーは上書きしない。Windows では WSL2 の Ubuntu 内で `scripts/setup-wsl.sh` を実行して必要なパッケージを確認する。
 
 ```bash
 cd ~/develop/rattle-todo
@@ -19,6 +19,8 @@ TODO_FILE="$(mktemp -d)/tasks.tsv" make run
 ```
 
 セットアップは公式 rust-toolchain.toml の nightly-2026-08-15 と musl、Bazel 9.3.1 を確認する。Bazel 未導入時は Bazelisk v1.27.0 をチェックサム検査後に導入する。Bazel の既定ジョブ数は 3。メモリが逼迫する場合は `BAZEL_JOBS=1 make build` を試す。公式の検証器自体も複数スレッドを使う。
+
+時間のかかる初回は `tmux new-session -d -s rattle-bootstrap -c "$PWD" 'make bootstrap'` で端末から切り離せる。Windows 側から `scripts/Keep-RattleAwake.ps1` を実行すると、そのセッションがある間だけ自動スリープを抑止する。再起動や手動スリープは防げない。
 
 ## 状態確認
 
