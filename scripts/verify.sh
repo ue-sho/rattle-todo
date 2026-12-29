@@ -21,12 +21,20 @@ negative() {
     fi
     local rc=0
     build_copy >"$log" 2>&1 || rc=$?
-    if [[ $rc != 1 ]] || ! grep -F "$fn-returns-clause-$clause-goal" "$log"; then
+    # A proof skeleton is printed only for the first open goal. Match the actual
+    # diagnostic block, including the function and the named postcondition.
+    if [[ $rc != 1 ]] || ! awk -v fn="domain-$fn" -v goal="returns-clause-$clause," '
+        /^error:/ {
+            errors++
+            relevant = ($2 == "`" fn "`" && /has goals that its tactic doesn/)
+        }
+        relevant && $1 == "goal" && $2 == goal { found=1; print }
+        END { exit !(found && errors == 1) }
+    ' "$log"; then
         echo "Missing expected postcondition failure for $fn (exit $rc)" >&2
         tail -60 "$log" >&2
         exit 1
     fi
-    grep -E "goal returns-clause-$clause([^[:alnum:]_-]|$)" "$log"
     cp src/domain.rt "$pkg/src/domain.rt"
     build_copy
 }
