@@ -78,15 +78,22 @@ fn encode(list: &TodoList) -> String {
 }
 
 pub fn save(path: &str, list: &TodoList) -> Answer<()> {
-    let tmp = format!("{}.{}.tmp", path, std::process::id());
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600)
-        .open(&tmp).map_err(|_| "一時ファイルを作成できません")?;
-    if file.write_all(encode(list).as_bytes()).is_err() || file.sync_all().is_err()
-        || fs::rename(&tmp, path).is_err() {
-        let _ = fs::remove_file(&tmp);
-        return Err("保存に失敗しました");
+    let pid = std::process::id();
+    for attempt in 0..64u32 {
+        let tmp = format!("{}.{}.{}.tmp", path, pid, attempt);
+        let mut file = match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp) {
+            Ok(file) => file,
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err("一時ファイルを作成できません"),
+        };
+        if file.write_all(encode(list).as_bytes()).is_err() || file.sync_all().is_err()
+            || fs::rename(&tmp, path).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return Err("保存に失敗しました");
+        }
+        return Ok(());
     }
-    Ok(())
+    Err("一時ファイル名がすべて使用中です")
 }
 
 #[test]

@@ -92,7 +92,7 @@ pub no-reuse : (s : State) (k : ℕ) (t : Title) → k < s.next →
 unfolding add delete
 no-reuse s k t h = rw (frame (put s.rows k empty) s.next (task t false) k (λ e. omega)) (hit s.rows k empty)
 
--- Titles represent non-empty byte lists. UTF-8 validation remains in the CLI.
+-- Title holds nonempty lists of naturals. The CLI supplies UTF-8 bytes.
 abbrev pub bytes : Title → List ℕ
 bytes t = t.first ∷ t.rest
 

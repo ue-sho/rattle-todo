@@ -152,6 +152,26 @@ storage_error() {
     reject add new
 }
 
+stale_temp() {
+    call add original
+    # exec keeps the PID used to pre-create the colliding names.
+    timeout 15 bash -c '
+        set -eu
+        printf "%s\n" "$BASHPID" >pid
+        printf "interrupted\n" >"$TODO_FILE.$BASHPID.tmp"
+        printf "interrupted\n" >"$TODO_FILE.$BASHPID.0.tmp"
+        ln -s "$TODO_FILE.$BASHPID.tmp" "$TODO_FILE.$BASHPID.1.tmp"
+        exec "$1" add recovered
+    ' _ "$bin"
+    local id
+    read -r id <pid
+    [[ $id =~ ^[0-9]+$ ]]
+    printf 'interrupted\n' | cmp - "$TODO_FILE.$id.tmp"
+    printf 'interrupted\n' | cmp - "$TODO_FILE.$id.0.tmp"
+    [[ -L $TODO_FILE.$id.1.tmp ]]
+    printf '3\n1\t0\toriginal\n2\t0\trecovered\n' | cmp - "$TODO_FILE"
+}
+
 links() {
     printf '1\n' >other
     ln -s other "$TODO_FILE"
@@ -236,7 +256,7 @@ differential() {
 
 passed=0 failed=0
 for case_name in sequence restart idempotence default_path bad_arguments title_length \
-                 corruption exhaustion storage_error links concurrent lock_wait differential; do
+                 corruption exhaustion storage_error stale_temp links concurrent lock_wait differential; do
     mkdir "$sandbox/$case_name"
     set +e
     (
